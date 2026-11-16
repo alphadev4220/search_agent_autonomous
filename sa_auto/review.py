@@ -1,23 +1,34 @@
-"""Reasoning and review handoffs, and the code that turns a review into a decision.
+"""Reasoning, interpretation and review sessions, and the code that turns a review into a decision.
 
-* Sessions are SHORT and triggered by evidence: the controller writes a packet when an experiment reaches QUESTION
-  (reasoner) or REVIEWING (reviewer) and collects the answer on a later tick; no session waits for an experiment.
-* Backends: 'file' (an answer file appears in handoffs/<exp>/ -- a human or an external session writes it),
-  'rules' (deterministic code checks; tests and the demonstration), 'claude' (a headless session, inactive unless the
-  system is ACTIVE and the budget profile allows model sessions).
-* The reviewer cannot change evidence or budgets and cannot upgrade a decision past what the PREDECLARED criteria give;
-  it can only veto (REJECT / ask CONFIRM). A reviewer must be a different actor from the plan's author.
+THE MODEL POLICY (config.MODEL_POLICY, Boris 2026-11-16): search ('reason'), experiment interpretation ('interpret': the
+follow-up plan from a parent's evidence) and independent review ('review') each run as a SEPARATE short session on
+claude-opus-5-5 at high effort. Code owns scheduling, validation, scoring and budgets; a session is started per
+experiment step (at most MAX_SESSIONS_PER_EXPERIMENT_KIND per experiment and kind), never per GATK evaluation.
+
+* Every session records the REQUESTED model and effort and the ACTUAL model(s) that answered (read from the session's
+  own stream log: the init event and every assistant message). An answer from any other model is a FALLBACK: it is
+  recorded, its experiment carries the different condition, and it can never produce an ACCEPT.
+* The approved model-usage budget is checked before a session starts (governor.model_allowed). Refused = the step waits;
+  no other model or backend is substituted.
+* Backends: 'claude' (headless sessions; needs ACTIVE + an approved profile), 'file' (a human or an external process
+  writes the answer file; its model is whatever the file declares, else 'unrecorded'), 'rules' (the deterministic code
+  reviewer for tests and the demonstration; always a recorded fallback).
+* The reviewer receives the FROZEN protocol (plan + its hash, criteria, rejection conditions, expectations) and the RAW
+  evidence (every artifact's path and sha256), not only the summary. It cannot change evidence or budgets, can only
+  lower code's decision, and must be a different session from the plan's author.
 * DISCOVERY and REPLAY results are capped at CONFIRM: an oracle-assisted result is never deployable.
 """
 import json
 import os
 import subprocess
 import time
+import uuid
 from pathlib import Path
 
 from . import config as C
 
 ORDER = {'REJECT': 0, 'CONTINUE': 1, 'CONFIRM': 2, 'ACCEPT': 3}
+ANSWER = {'review': 'review_verdict.json', 'reason': 'plan.json', 'interpret': 'plan.json'}
 
 
 def packet_dir(exp_id):
@@ -59,6 +70,7 @@ def rules_review(packet):
         'fair_budget': (ev.get('costs') or {}).get('evaluations', 0) <=
         int((plan.get('resources') or {}).get('evals', 10 ** 9)),
         'failures_counted': 'engine_s_failed' in (ev.get('costs') or {}),
+        'raw_evidence_present': bool(packet.get('raw_evidence')),
     }
     crit, why = evaluate_criteria(plan, ev)
     if not all(v for k, v in checks.items() if k != 'attribution'):
@@ -74,7 +86,8 @@ def rules_review(packet):
 
 
 def decide(plan, evidence, verdict):
-    """Code's decision from the predeclared criteria, capped by mode and by the reviewer (who can only lower it)."""
+    """Code's decision from the predeclared criteria, capped by mode, by the reviewer (who can only lower it), and by
+    the review's model condition (a fallback review never yields ACCEPT)."""
     crit, why = evaluate_criteria(plan, evidence)
     code = {'meets': 'ACCEPT', 'fails': 'REJECT', 'inconclusive': 'CONTINUE'}[crit]
     if evidence.get('mode') != 'CONFIRMATION' and code == 'ACCEPT':
@@ -85,63 +98,144 @@ def decide(plan, evidence, verdict):
     final = code if ORDER[rv] >= ORDER[code] else rv       # the reviewer can lower, never raise
     if code == 'CONTINUE' and rv == 'CONFIRM':
         final = 'CONTINUE'
-    return final, f'criteria: {why}; code {code}; reviewer {rv} -> {final}'
+    note = ''
+    s = (verdict or {}).get('_session') or {}
+    if s.get('fallback'):
+        note = (f'; the review ran on {s.get("actual_models")}, not the requested {s.get("requested_model")} '
+                f'(effort {s.get("requested_effort")}): a DIFFERENT condition')
+        if final == 'ACCEPT':
+            final = 'CONFIRM'
+            note += ' -> capped at CONFIRM until a review on the requested model'
+    return final, f'criteria: {why}; code {code}; reviewer {rv} -> {final}{note}'
+
+
+def parse_session_log(path):
+    """What a headless session's stream log says actually happened: the models that answered (init + every assistant
+    message + the result's modelUsage), cost, tokens, error, whether it ended."""
+    out = {'actual_models': [], 'init_model': None, 'cost_usd': None, 'tokens': 0, 'is_error': None, 'ended': False}
+    models = set()
+    p = Path(path)
+    if not p.exists():
+        return out
+    for ln in p.read_text(errors='replace').splitlines():
+        if not ln.startswith('{'):
+            continue
+        try:
+            d = json.loads(ln)
+        except json.JSONDecodeError:
+            continue
+        t = d.get('type')
+        if t == 'system' and d.get('subtype') == 'init':
+            out['init_model'] = d.get('model')
+            if d.get('model'):
+                models.add(d['model'])
+        elif t == 'assistant':
+            m = (d.get('message') or {}).get('model')
+            if m:
+                models.add(m)
+        elif t == 'result':
+            out['ended'] = True
+            out['is_error'] = bool(d.get('is_error'))
+            out['cost_usd'] = d.get('total_cost_usd')
+            u = d.get('usage') or {}
+            out['tokens'] = int(u.get('input_tokens') or 0) + int(u.get('output_tokens') or 0)
+            for m in (d.get('modelUsage') or {}):
+                models.add(m)
+    out['actual_models'] = sorted(models)
+    return out
 
 
 class Sessions:
-    """Packets out, answers in. One instance per controller."""
+    """Packets out, answers in, every session's model recorded. One instance per controller."""
 
-    def __init__(self, backend='rules', claude_bin='/mnt/work/bin/claude-latest', model='claude-opus-5-5',
-                 reviewer_agent='sa-auto-reviewer', reasoner_agent='sa-auto-reasoner', timeout_s=1200):
-        self.backend = backend
-        self.claude_bin, self.model = claude_bin, model
-        self.agents = {'review': reviewer_agent, 'reason': reasoner_agent}
+    def __init__(self, backend='rules', governor=None, claude_bin='/mnt/work/bin/claude-latest',
+                 reviewer_agent='sa-auto-reviewer', reasoner_agent='sa-auto-reasoner', timeout_s=1800, popen=None):
+        self.backend, self.gov = backend, governor
+        self.claude_bin = claude_bin
+        self.agents = {'review': reviewer_agent, 'reason': reasoner_agent, 'interpret': reasoner_agent}
         self.timeout_s = timeout_s
+        self._popen = popen or subprocess.Popen
 
     def request(self, kind, exp_id, packet, author=None):
+        """Make sure the step's session exists or was answered. Returns {'state': answered|started|pending|refused}."""
+        pol = C.model_policy(kind)
         d = packet_dir(exp_id)
         pk = d / f'{kind}_packet.json'
         if not pk.exists():
-            write_json_atomic(pk, dict(packet, requested_at=time.time(), author=author))
-        if self.backend == 'rules' and kind == 'review':
-            ans = d / 'review_verdict.json'
-            if not ans.exists():
-                write_json_atomic(ans, rules_review(json.loads(pk.read_text())))
-        elif self.backend == 'claude':
-            self._start_claude(kind, exp_id, pk)
-        return str(pk)
+            write_json_atomic(pk, dict(packet, requested_at=time.time(), author=author, kind=kind,
+                                       requested_model=pol['model'], requested_effort=pol['effort']))
+        ans = d / ANSWER[kind]
+        if ans.exists():
+            return {'state': 'answered'}
+        if self.backend == 'rules':
+            if kind != 'review':
+                return {'state': 'pending', 'why': 'the rules backend writes no plans: a plan file is needed'}
+            v = rules_review(json.loads(pk.read_text()))
+            write_json_atomic(d / 'review_session.json', {
+                'kind': kind, 'backend': 'rules', 'requested_model': pol['model'], 'requested_effort': pol['effort'],
+                'actual_models': ['rules-reviewer-v1 (code)'], 'session_id': f'rules:{exp_id}', 'started': time.time(),
+                'fallback': True, 'why': 'the deterministic code reviewer, not the requested model'})
+            write_json_atomic(ans, v)
+            return {'state': 'answered'}
+        if self.backend == 'file':
+            return {'state': 'pending', 'why': f'waiting for {ans}'}
+        rec_path = d / f'{kind}_session.json'
+        if rec_path.exists():                              # one session per experiment and kind
+            return {'state': 'started'}
+        if self.gov is None:
+            return {'state': 'refused', 'why': 'no governor: model sessions are not authorized'}
+        ok, why = self.gov.model_allowed(kind)
+        if not ok:
+            write_json_atomic(d / f'{kind}_session_refused.json', {'why': why, 'ts': time.time()})
+            return {'state': 'refused', 'why': why}
+        sid = str(uuid.uuid4())
+        log = d / f'{kind}_session.jsonl'
+        prompt = (f'You are the {"independent REVIEWER" if kind == "review" else "REASONER"} of experiment {exp_id} '
+                  f'({kind}). Read {pk}. Answer with ONE JSON object as your final message, written also to {ans}. '
+                  'Never edit evidence, budgets or any file outside that answer.')
+        argv = ['timeout', str(self.timeout_s), self.claude_bin, '-p', '--agent', self.agents[kind],
+                '--model', pol['model'], '--effort', pol['effort'], '--session-id', sid,
+                '--output-format', 'stream-json', '--verbose', prompt]
+        write_json_atomic(rec_path, {'kind': kind, 'backend': 'claude', 'requested_model': pol['model'],
+                                     'requested_effort': pol['effort'], 'session_id': sid, 'started': time.time(),
+                                     'log': str(log), 'argv': argv[:-1], 'budget_check': why})
+        self.gov.charge_model_start(exp_id, kind, sid)     # counted at the start: a session that dies still costs
+        with open(log, 'w') as f:
+            self._popen(argv, stdout=f, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, cwd=str(C.ROOT),
+                        start_new_session=True)
+        return {'state': 'started'}
+
+    def session_meta(self, kind, exp_id, answer=None):
+        """The requested vs actual model record of this step's session (and its usage, charged once)."""
+        d = packet_dir(exp_id)
+        pol = C.model_policy(kind)
+        rec_path = d / f'{kind}_session.json'
+        if self.backend == 'file' or not rec_path.exists():
+            m = (answer or {}).get('reviewer_model') or (answer or {}).get('model') or 'unrecorded'
+            return {'kind': kind, 'backend': 'file', 'requested_model': pol['model'], 'requested_effort': pol['effort'],
+                    'actual_models': [m], 'fallback': m != pol['model'], 'session_id': f'file:{exp_id}:{kind}'}
+        rec = json.loads(rec_path.read_text())
+        if rec.get('backend') == 'rules':
+            return rec
+        got = parse_session_log(rec['log'])
+        rec.update(actual_models=got['actual_models'], init_model=got['init_model'], cost_usd=got['cost_usd'],
+                   tokens=got['tokens'], is_error=got['is_error'], ended=got['ended'])
+        rec['fallback'] = (not got['actual_models']) or any(m != rec['requested_model'] for m in got['actual_models'])
+        rec['effort_reported'] = None                      # the stream does not report the effort; requested is recorded
+        if got['ended'] and self.gov is not None:
+            self.gov.charge_model_usage(exp_id, kind, rec['session_id'], got['cost_usd'], got['tokens'])
+        return rec
 
     def collect(self, kind, exp_id):
+        """The answer with its session record under '_session', or None while there is none."""
         d = packet_dir(exp_id)
-        ans = d / ('review_verdict.json' if kind == 'review' else 'plan.json')
-        if ans.exists():
-            try:
-                return json.loads(ans.read_text())
-            except json.JSONDecodeError:
-                return None
-        if self.backend == 'claude':
-            return self._collect_claude(kind, exp_id)
-        return None
-
-    # ---- the headless session backend (inactive unless the system is ACTIVE) ------------------------------------
-    def _start_claude(self, kind, exp_id, pk):
-        if not C.is_active():
-            return
-        d = pk.parent
-        marker = d / f'{kind}_session.started'
-        if marker.exists():
-            return                                         # one session per packet; no session waits on experiments
-        prompt = (f'You are the {"independent REVIEWER" if kind == "review" else "REASONER"} of experiment {exp_id}. '
-                  f'Read {pk}. Answer with ONE JSON object as your final message, written also to '
-                  f'{d / ("review_verdict.json" if kind == "review" else "plan.json")}. Never edit evidence, budgets or '
-                  'any file outside that answer.')
-        out = d / f'{kind}_session.jsonl'
-        with open(out, 'w') as f:
-            subprocess.Popen(['timeout', str(self.timeout_s), self.claude_bin, '-p', '--agent', self.agents[kind],
-                              '--model', self.model, '--output-format', 'stream-json', '--verbose', prompt],
-                             stdout=f, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, cwd=str(C.ROOT),
-                             start_new_session=True)
-        marker.write_text(str(time.time()))
-
-    def _collect_claude(self, kind, exp_id):
-        return None                                        # the session writes its answer file; collect() reads it
+        ans = d / ANSWER[kind]
+        if not ans.exists():
+            return None
+        try:
+            a = json.loads(ans.read_text())
+        except json.JSONDecodeError:
+            return None
+        a = dict(a)
+        a['_session'] = self.session_meta(kind, exp_id, a)
+        return a

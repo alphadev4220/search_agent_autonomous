@@ -6,7 +6,7 @@
    "name": "harness.txt",
    "path": "/mnt/work/sa_auto_test/demo_home/experiments/X_demo_hetcut_e7a9/artifacts/harness.txt",
    "sha256": "87d681b8120fb6b201b93f1e2e0fdff4f7dab85c1b03d2c7bcc21d038ffd26e1",
-   "ts": 1794813717.6625035
+   "ts": 1794814861.936052
   },
   {
    "bytes": 20225739,
@@ -14,7 +14,7 @@
    "name": "runs.jsonl",
    "path": "/mnt/work/sa_auto_test/demo_home/experiments/X_demo_hetcut_e7a9/artifacts/runs.jsonl",
    "sha256": "a398aa198b65b306aaa3d6d2498e7ab304d7441af6e8f9cc7a45ec8a0d95330c",
-   "ts": 1794813717.710139
+   "ts": 1794814862.0750334
   },
   {
    "bytes": 38271,
@@ -22,18 +22,18 @@
    "name": "summary.json",
    "path": "/mnt/work/sa_auto_test/demo_home/experiments/X_demo_hetcut_e7a9/artifacts/summary.json",
    "sha256": "28d00fd196ee6c44862d22a6f3735864a715e7861b651a6b8aed90b9f580bc48",
-   "ts": 1794813717.7255297
+   "ts": 1794814862.102013
   }
  ],
  "events": [
   {
    "idem": "au_Xdemohetcute7a9:finished",
    "kind": "completed",
-   "processed": 1794813717.5341241
+   "processed": 1794814861.2837665
   }
  ],
  "experiment": {
-  "created": 1794813717.2628775,
+  "created": 1794814860.9062333,
   "family_id": null,
   "hypothesis": "hets-only SNP cut at the winner's false calls? (the agent's archived C test, replayed)",
   "id": "X_demo_hetcut_e7a9",
@@ -42,7 +42,7 @@
   "parent_exp": null,
   "rec": {
    "decision": "REJECT",
-   "decision_reason": "criteria: best_minus_baseline -0.0859 < 0.0; code REJECT; reviewer REJECT -> REJECT",
+   "decision_reason": "criteria: best_minus_baseline -0.0859 < 0.0; code REJECT; reviewer REJECT -> REJECT; the review ran on ['rules-reviewer-v1 (code)'], not the requested claude-opus-5-5 (effort high): a DIFFERENT condition",
    "evidence": {
     "artifacts": {
      "harness.txt": "87d681b8120fb6b201b93f1e2e0fdff4f7dab85c1b03d2c7bcc21d038ffd26e1",
@@ -204,7 +204,7 @@
    },
    "kind": "offline",
    "launch_attempts": 1,
-   "launched_at": 1794813717.4660423,
+   "launched_at": 1794814861.1467528,
    "limits": {
     "cpu_threads": 24,
     "evals": 20000,
@@ -213,6 +213,16 @@
     "ram_gb": 48
    },
    "mode": "REPLAY",
+   "model_condition": {
+    "review": {
+     "actual": [
+      "rules-reviewer-v1 (code)"
+     ],
+     "effort": "high",
+     "fallback": true,
+     "requested": "claude-opus-5-5"
+    }
+   },
    "next_action": {
     "action": "stop",
     "why": "rejected by the predeclared criteria or the reviewer"
@@ -269,14 +279,15 @@
     "any row score not reproduced by the loaded scorer"
    ],
    "remote_id": "au_Xdemohetcute7a9",
-   "reservation": "R20261116T072157_64d254",
+   "reservation": "R20261116T074100_3de9b7",
    "review": {
     "checks": {
      "attribution": "joint",
      "baseline_reproduced": true,
      "failures_counted": true,
      "fair_budget": true,
-     "leakage_free": true
+     "leakage_free": true,
+     "raw_evidence_present": true
     },
     "criteria": "fails",
     "notes": "parameter changes are JOINT (several axes moved together): an association, not an isolated effect",
@@ -286,8 +297,23 @@
    },
    "role": "refinement",
    "run_state": "finished",
+   "sessions": {
+    "review": {
+     "actual_models": [
+      "rules-reviewer-v1 (code)"
+     ],
+     "backend": "rules",
+     "fallback": true,
+     "kind": "review",
+     "requested_effort": "high",
+     "requested_model": "claude-opus-5-5",
+     "session_id": "rules:X_demo_hetcut_e7a9",
+     "started": 1794814875.9876242,
+     "why": "the deterministic code reviewer, not the requested model"
+    }
+   },
    "use_at_end": {
-    "elapsed_h": 3.548555903964572e-05,
+    "elapsed_h": 6.939987341562906e-05,
     "evals": 12633
    },
    "waiting": null
@@ -295,7 +321,7 @@
   "resume_to": null,
   "role": "refinement",
   "state": "REJECT",
-  "updated": 1794813725.7466795,
+  "updated": 1794814876.058614,
   "version": 11
  },
  "follow_up": null,
@@ -305,49 +331,49 @@
    "frm": null,
    "reason": "created",
    "to_state": "PLANNED",
-   "ts": 1794813717.2628775
+   "ts": 1794814860.9062333
   },
   {
    "actor": "controller",
    "frm": "PLANNED",
    "reason": "plan frozen",
    "to_state": "WAIT_RESOURCE",
-   "ts": 1794813717.3401213
+   "ts": 1794814860.9852154
   },
   {
    "actor": "controller",
    "frm": "WAIT_RESOURCE",
    "reason": "reserved {'cpu_threads': 24, 'evals': 20000, 'hours': 1.5, 'inflight': 24, 'ram_gb': 48} on replay",
    "to_state": "RESERVED",
-   "ts": 1794813717.3697248
+   "ts": 1794814861.0115871
   },
   {
    "actor": "controller",
    "frm": "RESERVED",
    "reason": "reconciled: au_Xdemohetcute7a9 exists (running)",
    "to_state": "RUNNING",
-   "ts": 1794813717.466143
+   "ts": 1794814861.1468208
   },
   {
    "actor": "controller",
    "frm": "RUNNING",
    "reason": "run finished",
    "to_state": "VALIDATING",
-   "ts": 1794813717.5866458
+   "ts": 1794814861.3564572
   },
   {
    "actor": "controller",
    "frm": "VALIDATING",
    "reason": "evidence validated",
    "to_state": "REVIEWING",
-   "ts": 1794813725.708329
+   "ts": 1794814875.9599938
   },
   {
    "actor": "controller",
    "frm": "REVIEWING",
-   "reason": "criteria: best_minus_baseline -0.0859 < 0.0; code REJECT; reviewer REJECT -> REJECT",
+   "reason": "criteria: best_minus_baseline -0.0859 < 0.0; code REJECT; reviewer REJECT -> REJECT; the review ran on ['rules-reviewer-v1 (code)'], not the requested claude-opus-5-5 (effort high): a DIFFERENT condition",
    "to_state": "REJECT",
-   "ts": 1794813725.7466795
+   "ts": 1794814876.058614
   }
  ],
  "ledger": [
@@ -372,8 +398,8 @@
    "resource": "evaluations"
   },
   {
-   "amount": 0.002310349941253662,
-   "note": "reservation R20261116T072157_64d254 released: run ended, evidence validated",
+   "amount": 0.004119481510586209,
+   "note": "reservation R20261116T074100_3de9b7 released: run ended, evidence validated",
    "resource": "alloc_hours"
   }
  ],
@@ -383,12 +409,12 @@
  "reservations": [
   {
    "amounts": "{\"cpu_threads\": 24, \"evals\": 20000, \"hours\": 1.5, \"inflight\": 24, \"ram_gb\": 48}",
-   "created": 1794813717.3575816,
+   "created": 1794814860.997303,
    "exp_id": "X_demo_hetcut_e7a9",
-   "id": "R20261116T072157_64d254",
+   "id": "R20261116T074100_3de9b7",
    "pool": "replay",
    "reason": "run ended, evidence validated",
-   "released": 1794813725.6748722,
+   "released": 1794814875.8274617,
    "state": "RELEASED"
   }
  ]

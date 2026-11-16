@@ -73,6 +73,18 @@ def report(store, gov):
             L.append(f'- {pool}: {used:.2f} allocated-hours in 24 h (limit {lim}); held now: {len(held)}; '
                      f'engine s (scored/failed) {store.spent(pool, "engine_s_scored"):.0f}/'
                      f'{store.spent(pool, "engine_s_failed"):.0f}')
+    L += ['', '## Model usage (policy: claude-opus-5-5, effort high, separate sessions for search / interpretation / review)']
+    since = time.time() - 86400
+    lim = (gov.profile or {}).get('limits', {}) if gov.profile else {}
+    L.append(f'- sessions in 24 h: {store.spent("model", "sessions", since):.0f} (limit '
+             f'{lim.get("model_sessions_per_day", "unset: sessions refused")}); cost ${store.spent("model", "cost_usd", since):.2f}'
+             f' (limit {lim.get("model_cost_usd_per_day", "none set")}); tokens {store.spent("model", "tokens", since):.0f}')
+    fb = []
+    for e in store.list_experiments():
+        for k, s in ((e['rec'].get('sessions') or {}).items()):
+            if (s or {}).get('fallback'):
+                fb.append(f'`{e["id"]}` {k}: requested {s.get("requested_model")}, actual {s.get("actual_models")}')
+    L.append('- fallbacks (different conditions, never pooled with the policy model): ' + ('; '.join(fb) if fb else 'none'))
     L += ['', '## Success measures (the objective) and diagnostics',
           '- best PUBLISHED score under comparable budgets / gap to the strongest competitor / strict wins vs rank-1 ties: '
           'only from CONFIRMATION experiments (none ACCEPTed yet).' if not vg else

@@ -18,7 +18,7 @@ CHECKS:
   rows_rescored_exactly_by_the_loaded_scorer: 12230
   evidence_label: an archived run served again: its own identities, no new execution
   decision: REJECT
-  decision_reason: criteria: best_minus_baseline -0.0859 < 0.0; code REJECT; reviewer REJECT -> REJECT
+  decision_reason: criteria: best_minus_baseline -0.0859 < 0.0; code REJECT; reviewer REJECT -> REJECT; the review ran on ['rules-reviewer-v1 (code)'], not the requested claude-opus-5-5 (effort high): a DIFFERENT condition
   next_action: {'action': 'stop', 'why': 'rejected by the predeclared criteria or the reviewer'}
 
 EVIDENCE:

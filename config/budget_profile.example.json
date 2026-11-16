@@ -2,7 +2,10 @@
   "_comment": "TEMPLATE. Copy to config/budget_profile.json ONLY after a human approves every number. Until then the governor refuses the C and live pools (expensive execution disabled). Every limit is an aggregate cap; the per-job ceilings of sa_ctest.py (4 h, 32 in flight, 3000 seeds, 2000 random) stay ceilings, not defaults.",
   "approved_by": null,
   "approval_ref": null,
-  "enabled_pools": {"C": false, "live": false},
+  "enabled_pools": {
+    "C": false,
+    "live": false
+  },
   "limits": {
     "c_max_concurrent_experiments": 1,
     "c_max_cpu_threads": null,
@@ -13,6 +16,8 @@
     "c_max_disk_gb": null,
     "c_max_transfer_gb_per_day": null,
     "model_sessions_per_day": null,
-    "live_max_configs_per_round": null
-  }
+    "live_max_configs_per_round": null,
+    "model_cost_usd_per_day": null
+  },
+  "_model_policy": "sessions run claude-opus-5-5 at effort high (search, interpretation, review); model_sessions_per_day (required) and model_cost_usd_per_day (optional) cap them; no fallback model"
 }

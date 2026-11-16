@@ -147,6 +147,36 @@ class Governor:
                 return f'{k} {use[k]} over the reservation {cap_key} {want[cap_key]}'
         return None
 
+    # ---- the model-usage budget ------------------------------------------------------------------------------------
+    def model_allowed(self, kind):
+        """(ok, why) for starting ONE model session of `kind`: the system ACTIVE, an approved profile, and the
+        sessions (and, if the profile sets it, the cost) of the last 24 h under its limits. No fallback is offered."""
+        if not C.is_active():
+            return False, f'inactive: {C.ACTIVE_FLAG} does not exist'
+        if self.profile is None:
+            return False, 'no approved budget profile: model sessions are not authorized'
+        lim = self.profile['limits']
+        since = time.time() - 86400.0
+        n = self.store.spent('model', 'sessions', since)
+        if n + 1 > float(lim['model_sessions_per_day']):
+            return False, f'model budget: {n:.0f} session(s) in 24 h, limit {lim["model_sessions_per_day"]}'
+        cap = lim.get('model_cost_usd_per_day')
+        if cap is not None:
+            usd = self.store.spent('model', 'cost_usd', since)
+            if usd >= float(cap):
+                return False, f'model budget: ${usd:.2f} in 24 h, limit ${cap}'
+        return True, f'{n:.0f} of {lim["model_sessions_per_day"]} sessions used in 24 h'
+
+    def charge_model_start(self, exp_id, kind, session_id):
+        return self.store.charge(exp_id, 'model', 'sessions', 1, note=f'{kind} session {session_id}',
+                                 idem=f'model:{session_id}:start')
+
+    def charge_model_usage(self, exp_id, kind, session_id, cost_usd, tokens):
+        self.store.charge(exp_id, 'model', 'cost_usd', float(cost_usd or 0.0), note=f'{kind} session {session_id}',
+                          idem=f'model:{session_id}:cost')
+        self.store.charge(exp_id, 'model', 'tokens', float(tokens or 0), note=f'{kind} session {session_id}',
+                          idem=f'model:{session_id}:tokens')
+
     # ---- extensions -----------------------------------------------------------------------------------------------
     def extend(self, exp_id, extra, reason, requested_by, authorized_by):
         """Grow a reservation. Never by the requester itself; needs a reason and remaining budget."""

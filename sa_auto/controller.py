@@ -49,7 +49,9 @@ class Controller:
     def __init__(self, store, governor, adapters, sessions=None, owner=None, crash_points=None, targets_of=None,
                  scorer_path=None, clock=time.time):
         self.store, self.gov, self.adapters = store, governor, adapters
-        self.sessions = sessions or RV.Sessions(backend='rules')
+        self.sessions = sessions or RV.Sessions(backend='rules', governor=governor)
+        if getattr(self.sessions, 'gov', None) is None:
+            self.sessions.gov = governor                   # the model budget is the governor's
         self.owner = owner or f'{socket.gethostname()}:{os.getpid()}:{id(self)}'
         self.crash_points = set(crash_points or ())
         self.targets_of = targets_of or (lambda exp: (exp['rec'].get('plan') or {}).get('targets'))
@@ -121,11 +123,16 @@ class Controller:
     def _on_question(self, exp):
         if exp['rec'].get('plan'):
             return self._to(exp, 'PLANNED', 'plan present')
-        self.sessions.request('reason', exp['id'], {'question': exp['rec']['hypothesis'],
-                                                    'context': exp['rec'].get('context')})
-        plan = self.sessions.collect('reason', exp['id'])
+        # a follow-up is EXPERIMENT INTERPRETATION (its parent's evidence -> the next plan); a new question is SEARCH
+        kind = 'interpret' if exp['rec'].get('parent_exp') else 'reason'
+        st = self.sessions.request(kind, exp['id'], {'question': exp['rec']['hypothesis'],
+                                                     'context': exp['rec'].get('context')})
+        plan = self.sessions.collect(kind, exp['id'])
         if not plan:
+            if st.get('state') in ('refused', 'pending') and exp['rec'].get('waiting') != st.get('why'):
+                self.store.update_rec(exp['id'], {'waiting': st.get('why')})
             return None
+        sess = plan.pop('_session', None)
         err = validate_plan(plan)
         req = exp['rec'].get('required_mode')
         if not err and req and plan.get('mode') != req:
@@ -139,8 +146,13 @@ class Controller:
             if exp['rec'].get('plan_rejected') != err:
                 self.store.update_rec(exp['id'], {'plan_rejected': err})
             return None
-        self.store.update_rec(exp['id'], {'plan': plan})
-        return self._to(exp, 'PLANNED', 'reasoner plan validated')
+        if sess is not None:
+            plan = dict(plan, author=f'{kind}-session:{sess.get("session_id")}')   # the author IS that session
+        sessions = dict(exp['rec'].get('sessions') or {})
+        sessions[kind] = sess
+        self.store.update_rec(exp['id'], {'plan': plan, 'sessions': sessions, 'waiting': None})
+        return self._to(exp, 'PLANNED', f'{kind} plan validated'
+                        + (' (planned on a FALLBACK model: a different condition)' if (sess or {}).get('fallback') else ''))
 
     # ---- PLANNED -> WAIT_RESOURCE: freeze the plan and pin identities ---------------------------------------------
     def _on_planned(self, exp):
@@ -267,21 +279,41 @@ class Controller:
     def _on_reviewing(self, exp):
         rec = exp['rec']
         plan, ev = rec['plan'], rec['evidence']
+        # THE FROZEN PROTOCOL AND THE RAW EVIDENCE: the reviewer reads the artifacts themselves (path + sha256), not
+        # only code's summary, in its own session
         packet = {'exp_id': exp['id'], 'hypothesis': rec['hypothesis'], 'plan': plan, 'plan_hash': rec.get('plan_hash'),
-                  'evidence': ev, 'identities': rec.get('identities')}
-        self.sessions.request('review', exp['id'], packet, author=plan.get('author', 'reasoner'))
+                  'protocol': {'plan_hash': rec.get('plan_hash'), 'criteria': plan.get('criteria'),
+                               'reject_conditions': rec.get('reject_conditions'), 'expected': rec.get('expected'),
+                               'limits': rec.get('limits'), 'frozen': bool(rec.get('plan_frozen'))},
+                  'raw_evidence': [{'name': a['name'], 'path': a['path'], 'sha256': a['sha256'], 'bytes': a['bytes']}
+                                   for a in self.store.artifacts(exp['id'])],
+                  'evidence': ev, 'identities': rec.get('identities'),
+                  'plan_sessions': rec.get('sessions')}
+        st = self.sessions.request('review', exp['id'], packet, author=plan.get('author', 'reasoner'))
         verdict = self.sessions.collect('review', exp['id'])
         if not verdict:
+            if st.get('state') in ('refused', 'pending') and rec.get('waiting') != st.get('why'):
+                self.store.update_rec(exp['id'], {'waiting': st.get('why')})
             return None
+        sess = verdict.get('_session') or {}
         if verdict.get('reviewer') and verdict.get('reviewer') == plan.get('author'):
             return self._fail(exp, 'the reviewer is the plan\'s author: a change cannot approve itself')
+        plan_sids = {(s or {}).get('session_id') for s in (rec.get('sessions') or {}).values()}
+        if sess.get('session_id') and sess.get('session_id') in plan_sids:
+            return self._fail(exp, 'the review ran in the planning session: reviews need a separate session')
         dec, why = RV.decide(plan, ev, verdict)
         if dec is None:
             return None
         nxt = self._next_action(exp, dec)
+        sessions = dict(rec.get('sessions') or {})
+        sessions['review'] = sess
+        cond = {k: {'requested': (s or {}).get('requested_model'), 'effort': (s or {}).get('requested_effort'),
+                    'actual': (s or {}).get('actual_models'), 'fallback': bool((s or {}).get('fallback'))}
+                for k, s in sessions.items() if s}
         self._crash('before_decision')
-        ok = self._to(exp, dec, why, patch={'review': verdict, 'decision': dec, 'decision_reason': why,
-                                            'next_action': nxt})
+        ok = self._to(exp, dec, why, patch={'review': {k: v for k, v in verdict.items() if k != '_session'},
+                                            'decision': dec, 'decision_reason': why, 'next_action': nxt,
+                                            'sessions': sessions, 'model_condition': cond, 'waiting': None})
         self._crash('after_decision')
         self._apply_next(exp['id'])
         return ok

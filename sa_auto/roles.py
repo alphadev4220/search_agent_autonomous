@@ -87,8 +87,12 @@ def record_validated_gain(store, exp, versions, context, gain, uncertainty):
     """Only from an ACCEPTed CONFIRMATION experiment. Raises otherwise."""
     if exp['state'] != 'ACCEPT' or exp['rec'].get('evidence', {}).get('mode') != 'CONFIRMATION':
         raise PermissionError('validated_gain comes only from an ACCEPTed CONFIRMATION experiment')
+    cond = exp['rec'].get('model_condition') or {}
+    if (cond.get('review') or {}).get('fallback', True) and exp['rec'].get('sessions') is not None:
+        raise PermissionError('validated_gain needs a review on the requested model (this one was a fallback or '
+                              'unrecorded): a different condition')
     rec = {'experiment': exp['id'], 'context': context, 'gain': gain, 'uncertainty': uncertainty,
-           'versions': versions, 'evidence_artifacts': exp['rec']['evidence'].get('artifacts'),
+           'versions': versions, 'model_condition': cond, 'evidence_artifacts': exp['rec']['evidence'].get('artifacts'),
            'note': 'separate from the operational proven status; does not change rules.json'}
     subj = (exp['rec'].get('plan') or {}).get('rule_id') or (exp['rec'].get('plan') or {}).get('generator_hash') or exp['id']
     return store.put_role_evidence('validated_gain', subj, versions.get('rule_version') or versions.get('generator_hash'),

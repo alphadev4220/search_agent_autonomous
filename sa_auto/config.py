@@ -48,6 +48,28 @@ REQUIRED_LIMITS = ('c_max_concurrent_experiments', 'c_max_cpu_threads', 'c_max_r
                    'model_sessions_per_day', 'live_max_configs_per_round')
 
 
+#: THE MODEL POLICY (Boris 2026-11-16): search (planning), experiment interpretation (follow-up planning from the
+#: parent's evidence) and independent review run as SEPARATE short sessions on claude-opus-5-5 at high effort.
+#: Scheduling, validation, scoring and budgets are code; no model is called per GATK evaluation. A session that ran on
+#: any other model is a FALLBACK: recorded, and never treated as the same experimental condition.
+MODEL_POLICY = {
+    'reason': {'model': 'claude-opus-5-5', 'effort': 'high', 'uses': 'search: families, mechanisms, predictions, plans'},
+    'interpret': {'model': 'claude-opus-5-5', 'effort': 'high',
+                  'uses': 'experiment interpretation: the follow-up plan from the parent evidence'},
+    'review': {'model': 'claude-opus-5-5', 'effort': 'high',
+               'uses': 'independent review of the frozen protocol and the raw evidence'},
+}
+#: sessions per experiment per kind: a model is consulted per experiment step, never per configuration
+MAX_SESSIONS_PER_EXPERIMENT_KIND = 1
+
+
+def model_policy(kind):
+    p = MODEL_POLICY.get(kind)
+    if p is None:
+        raise KeyError(f'no model policy for session kind {kind}')
+    return dict(p)
+
+
 def is_active():
     return ACTIVE_FLAG.exists()
 

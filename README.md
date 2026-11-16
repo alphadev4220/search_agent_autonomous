@@ -52,8 +52,27 @@ python -m sa_auto.cli audit <round_key>      # read-only audit of the running ag
 python -m sa_auto.cli authorize --scope activate_bundle --subject <bundle> --by <human> --ref "<quote>"
 ```
 Tests run on server C only: `rsync` this tree to `/mnt/work/sa_auto_test/src/` and run
-`../.venv/bin/python -m pytest -q tests` there (58 tests). The vertical slice: `demo/vertical_slice.py` (see
+`../.venv/bin/python -m pytest -q tests` there (68 tests). The vertical slice: `demo/vertical_slice.py` (see
 `docs/DEMO_TRANSCRIPT.txt`, `docs/EXAMPLE_RECORD.json`).
+
+## Model policy
+
+- **Separate sessions:** search (`reason`), experiment interpretation (`interpret`, the follow-up plan from a parent's
+  evidence) and independent review (`review`) each run as their own short session on **claude-opus-5-5** at
+  **effort high** (`config.MODEL_POLICY`; `--model claude-opus-5-5 --effort high --session-id <uuid>`).
+- **One session per experiment step:** at most one session per experiment and kind, started at QUESTION or REVIEWING.
+  Scheduling, validation, scoring and budgets are code; no model is called per GATK evaluation (tested with 5 and 600
+  evaluations: one review session either way).
+- **What the reviewer reads:** the frozen protocol (plan + hash, criteria, rejection conditions, expectations, limits)
+  and the raw evidence (every artifact's path and sha256), in a session other than the planning one.
+- **Requested vs actual model:** every session record holds the requested model and effort and the models that
+  actually answered, read from the session's own stream log (init + assistant messages + the result's `modelUsage`),
+  plus cost and tokens.
+- **Fallbacks:** any other model, the deterministic code reviewer, or an unrecorded file answer is a FALLBACK. It is
+  stored in `model_condition`, shown on the dashboard, caps a decision at CONFIRM (never ACCEPT), and blocks
+  `validated_gain`.
+- **Budget:** the approved model budget (`model_sessions_per_day`, optional `model_cost_usd_per_day`) is checked
+  before every session. A refused session leaves the step waiting with the reason; nothing is substituted.
 
 ## Modes, never mixed
 

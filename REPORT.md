@@ -1,11 +1,11 @@
 # Final report -- sa_auto (2026-11-16)
 
-**Bottom line:** the isolated prototype is built and its operational behaviour is verified: 58 tests and a vertical-slice
+**Bottom line:** the isolated prototype is built and its operational behaviour is verified: 68 tests and a vertical-slice
 demonstration, all on server C. It is INACTIVE. It has **not** shown any score gain. That needs confirmation-mode runs
 on C, which wait on an approved budget profile. Nothing in the running agent, the miner, the fleet, the scorer or
 recovery was changed.
 
-## Implemented and verified (tests on C: `58 passed`; bridge: `48 passed`)
+## Implemented and verified (tests on C: `68 passed`; bridge: `48 passed`)
 
 | spec | what | verified by |
 |---|---|---|
@@ -20,6 +20,7 @@ recovery was changed.
 | 8 | live variant of a C data directory (recovered key, live T, our live row only), leakage check | `test_live_variant_has_no_post_reveal` |
 | 9 | atomic reservations; one C experiment at a time; daily budget; ceilings; monitoring during a run; yield and drain; occupancy by the agent's own C tests; refusal without ACTIVE + profile | `test_single_c_slot_second_waits`, `test_budget_exhaustion_waits`, `test_monitoring_stops_over_reservation`, `test_resource_pressure_no_dispatch_and_drain`, `test_external_occupancy_waits`, `test_expensive_pool_refused_...`, `test_cancel_releases` |
 | 10 | content-addressed immutable bundles; review + authorization required; standing authorizations by kind; queue during controlled comparisons (or CONFOUNDED); rollback restores the pin | `test_bundle_immutable_and_versioned`, `test_authorization_required_and_queue_and_rollback`, `test_unreviewed_bundle_cannot_be_authorized` |
+| model policy | sessions on claude-opus-5-5 / effort high, separate for search, interpretation and review; requested and actual model recorded from the session log; a fallback (other model, code reviewer, unrecorded) is a different condition: never ACCEPT, no `validated_gain`; the model budget is enforced with no substitute; one session per experiment step, never per evaluation; the reviewer gets the frozen protocol and the raw artifacts | `tests/test_model_policy.py` (10 tests) |
 | 4 / 7 | stale epochs rejected at submission and at ingestion; dry-run only | `test_live_stale_epoch_and_dry_run` |
 | 3 / 7 | invalid evidence: missing artifacts (bounded retry), INSTRUMENT FAIL, any row score not reproduced by the scorer | `test_missing_artifacts_*`, `test_invalid_evidence_fails[2]`, `test_archived_experiment_reproduces_through_the_scorer` |
 
@@ -49,8 +50,11 @@ ones.
   C pool while inactive. Its reconcile-by-name logic is tested only through the fake adapter with the same contract.
 - **Confirmation on C:** the live-variant data directory is built and leak-checked locally. No harness run on it has
   been done, and that run is the first expensive step.
-- **The claude session backend** for the reasoner and reviewer: the agent definitions are in `docs/agents/`, not
-  installed. The tests and demo use the deterministic `rules` reviewer and `file` plans.
+- **The claude session backend** for the reasoner and reviewer: the command line, the requested-vs-actual records, the
+  fallback rule and the budget are tested with a stand-in process that writes a real-format stream log. No real Opus
+  session has been started: that needs ACTIVE and a budget profile. The agent definitions are in `docs/agents/`, not
+  installed. The demo's review is the deterministic code reviewer, now recorded as a FALLBACK (its REJECT stands, since a
+  fallback can lower a decision but never raise one).
 - **The live loop** (`live.py`): it produces dry-run `sa_propose.py --dry` commands only. Real submission raises
   NotImplementedError until the bridge and `sa_propose.py`'s side exist.
 
