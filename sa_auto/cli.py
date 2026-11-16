@@ -36,6 +36,8 @@ def main(argv=None):
     s.add_argument('--kinds', default='')
     s = sp.add_parser('audit')
     s.add_argument('round_key')
+    s = sp.add_parser('calibrate', help='submit a CALIBRATION experiment for revealed round(s) (live-only instrument)')
+    s.add_argument('round_keys', nargs='+')
     a = ap.parse_args(argv)
     C.ensure_dirs()
     st = Store()
@@ -65,6 +67,33 @@ def main(argv=None):
                                      str(C.SA_HOME / 'log' / 'proposals.jsonl'), k,
                                      digest_path=str(C.SA_HOME / 'knowledge' / 'rounds' / f'{k}.json'),
                                      rules_path=str(C.SA_HOME / 'knowledge' / 'rules.json')), indent=1))
+    elif a.cmd == 'calibrate':
+        from .controller import Controller
+        from . import calibration as CAL
+        ctl = Controller(st, gov, adapters={})
+        for k in a.round_keys:
+            exp_id = f'XCAL_{k[6:14]}'
+            if st.get(exp_id):
+                print(exp_id, 'exists:', st.get(exp_id)['state'])
+                continue
+            dest = C.EXPERIMENTS / exp_id / 'live_variant'
+            cal = CAL.build(k, C.CTESTS / 'data' / f'sa_{k[6:14]}', f'/mnt/work/minos/truth/{k}',
+                            f'/mnt/work/minos/smac3/{k}/trials.jsonl', dest)
+            plan = {'kind': 'calibration', 'round_key': k, 'adapter': 'confirm_c', 'mode': 'CALIBRATION',
+                    'role': 'calibration', 'calibration': cal, 'local_variant': str(dest),
+                    'resources': {'hours': 0.5, 'inflight': 4, 'evals': 10, 'cpu_threads': 8, 'ram_gb': 16},
+                    'criteria': {'metric': 'calibration_reproduced', 'accept_at_least': 1.0, 'reject_below': 1.0,
+                                 'min_scored': 1},
+                    'reject_conditions': ['the INSTRUMENT check on the live variant fails (profile or score differs '
+                                          'from our live row)', 'the harness never reaches the INSTRUMENT line'],
+                    'expected': {'calibration_reproduced': 1.0, 'live_score': cal['live_score'],
+                                 'note': 'our submitted config re-scored on the recovered key at the live T must equal '
+                                         'our in-round live score exactly'},
+                    'author': 'main-session (Boris "okay" 2026-11-16: the calibration run first)'}
+            x = ctl.submit(f'the live-only confirmation instrument reproduces our live score on {k}', plan,
+                           mode='CALIBRATION', exp_id=exp_id)
+            print(x, 'PLANNED: live T', round(cal['live_T'], 3), 'published T', cal['published_T'], 'live score',
+                  cal['live_score'], 'published', cal['published_score'])
     return 0
 
 

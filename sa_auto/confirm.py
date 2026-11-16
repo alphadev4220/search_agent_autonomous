@@ -33,10 +33,10 @@ def live_T_from_trials(trials_path, config_id):
     """The T the live search used for our submitted config: region_fp_total / fp_per_target on its DONE row."""
     with open(trials_path) as f:
         for ln in f:
-            if config_id not in ln or '"DONE"' not in ln[:30]:
+            if config_id not in ln or '"DONE"' not in ln:
                 continue
             r = json.loads(ln)
-            if r.get('config_id') == config_id and r.get('fp_per_target'):
+            if r.get('event') == 'DONE' and r.get('config_id') == config_id and r.get('fp_per_target'):
                 return float(r['region_fp_total']) / float(r['fp_per_target']), r
     return None, None
 

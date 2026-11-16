@@ -40,8 +40,10 @@ def validate_plan(plan):
         return f'plan lacks {miss}'
     if not isinstance(plan['resources'], dict) or 'hours' not in plan['resources']:
         return 'plan.resources needs hours (and evals / cpu_threads / ram_gb where known)'
-    if plan.get('mode') not in ('DISCOVERY', 'CONFIRMATION', 'REPLAY'):
-        return 'plan.mode must be DISCOVERY, CONFIRMATION or REPLAY'
+    if plan.get('mode') not in ('DISCOVERY', 'CONFIRMATION', 'REPLAY', 'CALIBRATION'):
+        return 'plan.mode must be DISCOVERY, CONFIRMATION, REPLAY or CALIBRATION'
+    if plan.get('mode') == 'CALIBRATION' and (plan.get('kind') != 'calibration' or not plan.get('calibration')):
+        return 'a CALIBRATION plan needs kind calibration and its calibration block (calibration.build)'
     return None
 
 
@@ -248,8 +250,12 @@ class Controller:
                 from .scoring import sha256_file
                 self.store.add_artifact(exp['id'], name, sha256_file(path), os.path.getsize(path), path)
             try:
-                ev = EV.validate_c_result(files, self.targets_of(exp), scorer_path=self.scorer_path,
-                                          mode=rec['plan'].get('mode', 'DISCOVERY'))
+                if rec['plan'].get('kind') == 'calibration':
+                    from . import calibration as CAL
+                    ev = CAL.validate(files, rec['plan'])
+                else:
+                    ev = EV.validate_c_result(files, self.targets_of(exp), scorer_path=self.scorer_path,
+                                              mode=rec['plan'].get('mode', 'DISCOVERY'))
             except EV.MissingArtifacts as e:
                 n = int(rec.get('fetch_attempts') or 0) + 1
                 self.store.update_rec(exp['id'], {'fetch_attempts': n, 'last_fetch_problem': str(e)})
@@ -320,6 +326,13 @@ class Controller:
 
     def _next_action(self, exp, dec):
         plan = exp['rec']['plan']
+        if plan.get('kind') == 'calibration':
+            if dec == 'ACCEPT':
+                return {'action': 'record_calibration',
+                        'why': 'the live-only instrument reproduces our live score on this round: confirmations may '
+                               'use it'}
+            return {'action': 'stop', 'why': 'NOT reproduced: no confirmation may be read on this round until the '
+                                             'live-only setup is fixed'}
         if dec == 'CONFIRM':
             return {'action': 'spawn', 'mode': 'CONFIRMATION', 'child': f'{exp["id"]}_confirm',
                     'why': 'a positive non-confirmation result: confirm with live-only decisions on unseen rounds'}

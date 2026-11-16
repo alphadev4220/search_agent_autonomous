@@ -76,7 +76,7 @@ def rules_review(packet):
     if not all(v for k, v in checks.items() if k != 'attribution'):
         rec = 'REJECT'
     elif crit == 'meets':
-        rec = 'ACCEPT' if ev.get('mode') == 'CONFIRMATION' else 'CONFIRM'
+        rec = 'ACCEPT' if ev.get('mode') in ('CONFIRMATION', 'CALIBRATION') else 'CONFIRM'
     elif crit == 'fails':
         rec = 'REJECT'
     else:
@@ -90,7 +90,7 @@ def decide(plan, evidence, verdict):
     the review's model condition (a fallback review never yields ACCEPT)."""
     crit, why = evaluate_criteria(plan, evidence)
     code = {'meets': 'ACCEPT', 'fails': 'REJECT', 'inconclusive': 'CONTINUE'}[crit]
-    if evidence.get('mode') != 'CONFIRMATION' and code == 'ACCEPT':
+    if evidence.get('mode') not in ('CONFIRMATION', 'CALIBRATION') and code == 'ACCEPT':
         code = 'CONFIRM'                                   # discovery / replay can only ask for confirmation
     rv = (verdict or {}).get('recommendation')
     if rv not in ORDER:
@@ -98,6 +98,8 @@ def decide(plan, evidence, verdict):
     final = code if ORDER[rv] >= ORDER[code] else rv       # the reviewer can lower, never raise
     if code == 'CONTINUE' and rv == 'CONFIRM':
         final = 'CONTINUE'
+    if evidence.get('mode') == 'CALIBRATION' and final in ('CONTINUE', 'CONFIRM'):
+        final = 'REJECT' if code == 'REJECT' else final    # a calibration either reproduces or it does not
     note = ''
     s = (verdict or {}).get('_session') or {}
     if s.get('fallback'):

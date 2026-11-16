@@ -1,0 +1,22 @@
+{
+  "approved_by": "Boris",
+  "approval_ref": "2026-11-16 ~08:20Z: \"okay\" to the proposed numbers, switching it on, and the calibration run as the first experiment",
+  "enabled_pools": {
+    "C": true,
+    "live": false
+  },
+  "limits": {
+    "c_max_concurrent_experiments": 1,
+    "c_max_cpu_threads": 24,
+    "c_max_ram_gb": 48,
+    "c_max_hours_per_experiment": 1.5,
+    "c_max_hours_per_day": 6,
+    "c_max_evals_per_experiment": 20000,
+    "c_max_disk_gb": 20,
+    "c_max_transfer_gb_per_day": 5,
+    "model_sessions_per_day": 30,
+    "live_max_configs_per_round": 0,
+    "model_cost_usd_per_day": null
+  },
+  "_model_policy": "sessions run claude-opus-5-5 at effort high (search, interpretation, review); no fallback model"
+}
