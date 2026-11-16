@@ -160,8 +160,9 @@ class ConfirmCAdapter:
         dest = Path(dest)
         dest.mkdir(parents=True, exist_ok=True)
         got = {}
-        for remote, local in ((f'{RD}/out/{name}.txt', 'harness.txt'), (f'{RD}/runs/{name}/runs.jsonl', 'runs.jsonl'),
-                              (f'{RD}/runs/{name}/summary.json', 'summary.json')):
+        for remote, local in ((f'{HOST}:{RD}/out/{name}.txt', 'harness.txt'),
+                              (f'{HOST}:{RD}/runs/{name}/runs.jsonl', 'runs.jsonl'),
+                              (f'{HOST}:{RD}/runs/{name}/summary.json', 'summary.json')):
             t = dest / local
             if not t.exists():
                 try:
