@@ -32,9 +32,11 @@ PRIORITY_LOAD = 28.0                                      # the recovery agent's
 #: while OUR run is on C, the load average is mostly our own 24 configs in flight (38 seen on 11-16 23:17Z, which
 #: drained the c33b discovery after 1.8 min): the check then counts only runnable tasks OUTSIDE our run's process tree
 FOREIGN_RUNNABLE_LIMIT = 20.0
-#: runs on C (python3, stdlib only): mean runnable (R/D) tasks inside / outside the process trees whose cmdline holds
-#: argv[1], over 10 samples 0.2 s apart. The harness runs its engine and scorers in-process / forked, so they are its
-#: descendants; anything else (docker hap.py, the recovery agent's replays) counts as foreign.
+#: runs on C (python3, stdlib only): mean runnable (R/D) tasks inside / outside OUR run, over 10 samples 0.2 s apart.
+#: Ours = the process trees whose cmdline holds argv[1] (the harness, its forked scorers, its docker CLI calls) PLUS any
+#: process whose mount table names it: the harness's `docker run` bcftools / hap.py containers hang off containerd-shim,
+#: not off the harness, but every one bind-mounts runs/<name>/... (11-16 23:30Z: 14.5 runnable bcftools in containers
+#: read as foreign and struck once). Anything else (the recovery agent's replays, other tests) counts as foreign.
 _FOREIGN_PY = r"""
 import os, sys, time
 name = sys.argv[1].encode()
@@ -75,6 +77,14 @@ for _ in range(K):
             if par in own and pid not in own:
                 own.add(pid)
                 grew = True
+    for p, n in st.items():
+        if not n or p in own:
+            continue
+        try:
+            if b'/' + name + b'/' in open('/proc/%d/mountinfo' % p, 'rb').read():
+                own.add(p)
+        except OSError:
+            pass
     own_n += sum(n for p, n in st.items() if p in own)
     for_n += sum(n for p, n in st.items() if p not in own)
     time.sleep(0.2)

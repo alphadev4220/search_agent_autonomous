@@ -183,3 +183,20 @@ def test_live_variant_has_no_post_reveal(tmp_path):
     assert confirm.check_no_leak(tmp_path / 'live')
     rj = json.loads((tmp_path / 'live' / 'round.json').read_text())
     assert rj['t_true'] == 412.0 and 'winner' not in rj and man['provenance']['pub'].startswith('recovered')
+
+
+# ---- the C priority sampler: our own run's load is never priority work -------------------------------------------
+def test_foreign_sampler_counts_own_tree_as_own(tmp_path):
+    import subprocess, sys
+    from sa_auto.adapters.ctest import _FOREIGN_PY
+    name = 'sa_au_selftest_x9'
+    busy = 'import sys,time\nt=time.time()+6\nwhile time.time()<t: pass\n'
+    kids = [subprocess.Popen([sys.executable, '-c', busy, name]) for _ in range(3)]   # 3 busy procs named like a run
+    try:
+        out = subprocess.run([sys.executable, '-', name], input=_FOREIGN_PY, capture_output=True, text=True,
+                             timeout=30).stdout.split()
+        mine, foreign = float(out[-2]), float(out[-1])
+        assert mine >= 2.0                     # the busy children (and the sampler itself) are ours
+    finally:
+        for k in kids:
+            k.kill()
