@@ -1,0 +1,1278 @@
+{
+ "target": "?",
+ "target_score": 82.87822668892993,
+ "runs": {
+  "runs": 12633,
+  "ok": 12252,
+  "fail": 381
+ },
+ "minutes": 90.0,
+ "max_score": 82.69844085836314,
+ "max_score_cell": "(2, 1, 0, 'AGGRESSIVE', 1)",
+ "cells": [
+  {
+   "cell": "(2, 1, 0, 'AGGRESSIVE', 1)",
+   "L": 9.439,
+   "score": 82.63514268760797,
+   "cfg": {
+    "active_probability_threshold": 0.023079008732899614,
+    "assembly_region_padding": 21,
+    "base_quality_score_threshold": 32,
+    "contamination_fraction_to_filter": 0.025877028024755746,
+    "heterozygosity": 0.00472463461388799,
+    "indel_heterozygosity": 4.077696484609466e-05,
+    "max_alternate_alleles": 5,
+    "max_assembly_region_size": 108,
+    "max_num_haplotypes_in_population": 92,
+    "min_assembly_region_size": 107,
+    "min_base_quality_score": 10,
+    "min_dangling_branch_length": 14,
+    "min_mapping_quality_score": 60,
+    "min_pruning": 2,
+    "pair_hmm_gap_continuation_penalty": 22,
+    "phred_scaled_global_read_mismapping_rate": 38,
+    "standard_min_confidence_threshold_for_calling": 80.05619926124882,
+    "pcr_indel_model": "AGGRESSIVE",
+    "recover_all_dangling_branches": false,
+    "sample_ploidy": 2,
+    "emit_ref_confidence": "NONE",
+    "pruning_lod_threshold": 2.302585,
+    "adaptive_pruning_initial_error_rate": 0.001,
+    "dont_use_soft_clipped_bases": false
+   }
+  },
+  {
+   "cell": "(3, 1, 0, 'AGGRESSIVE', 1)",
+   "L": 9.5555,
+   "score": 82.561962460947,
+   "cfg": {
+    "active_probability_threshold": 0.023079008732899614,
+    "assembly_region_padding": 21,
+    "base_quality_score_threshold": 32,
+    "contamination_fraction_to_filter": 0.029043426497524095,
+    "heterozygosity": 0.0051972641670841625,
+    "indel_heterozygosity": 2.5209381493276136e-05,
+    "max_alternate_alleles": 4,
+    "max_assembly_region_size": 109,
+    "max_num_haplotypes_in_population": 70,
+    "min_assembly_region_size": 108,
+    "min_base_quality_score": 13,
+    "min_dangling_branch_length": 20,
+    "min_mapping_quality_score": 60,
+    "min_pruning": 3,
+    "pair_hmm_gap_continuation_penalty": 21,
+    "phred_scaled_global_read_mismapping_rate": 37,
+    "standard_min_confidence_threshold_for_calling": 79.83832785102123,
+    "pcr_indel_model": "AGGRESSIVE",
+    "recover_all_dangling_branches": false,
+    "sample_ploidy": 2,
+    "emit_ref_confidence": "NONE",
+    "pruning_lod_threshold": 2.302585,
+    "adaptive_pruning_initial_error_rate": 0.001,
+    "dont_use_soft_clipped_bases": false
+   }
+  },
+  {
+   "cell": "(4, 1, 0, 'AGGRESSIVE', 1)",
+   "L": 9.7761,
+   "score": 82.38472982568304,
+   "cfg": {
+    "active_probability_threshold": 0.023079008732899614,
+    "assembly_region_padding": 21,
+    "base_quality_score_threshold": 32,
+    "contamination_fraction_to_filter": 0.029043426497524095,
+    "heterozygosity": 0.0051972641670841625,
+    "indel_heterozygosity": 2.8115569008350567e-05,
+    "max_alternate_alleles": 4,
+    "max_assembly_region_size": 109,
+    "max_num_haplotypes_in_population": 70,
+    "min_assembly_region_size": 109,
+    "min_base_quality_score": 13,
+    "min_dangling_branch_length": 20,
+    "min_mapping_quality_score": 60,
+    "min_pruning": 4,
+    "pair_hmm_gap_continuation_penalty": 21,
+    "phred_scaled_global_read_mismapping_rate": 37,
+    "standard_min_confidence_threshold_for_calling": 79.83832785102123,
+    "pcr_indel_model": "AGGRESSIVE",
+    "recover_all_dangling_branches": false,
+    "sample_ploidy": 2,
+    "emit_ref_confidence": "NONE",
+    "pruning_lod_threshold": 2.302585,
+    "adaptive_pruning_initial_error_rate": 0.001,
+    "dont_use_soft_clipped_bases": false
+   }
+  },
+  {
+   "cell": "(2, 0, 0, 'AGGRESSIVE', 1)",
+   "L": 10.0451,
+   "score": 82.00029171132194,
+   "cfg": {
+    "active_probability_threshold": 0.023079008732899614,
+    "assembly_region_padding": 21,
+    "base_quality_score_threshold": 32,
+    "contamination_fraction_to_filter": 0.027251946697479136,
+    "heterozygosity": 0.0043392017872744115,
+    "indel_heterozygosity": 1.4673200064223726e-05,
+    "max_alternate_alleles": 3,
+    "max_assembly_region_size": 109,
+    "max_num_haplotypes_in_population": 92,
+    "min_assembly_region_size": 41,
+    "min_base_quality_score": 16,
+    "min_dangling_branch_length": 20,
+    "min_mapping_quality_score": 60,
+    "min_pruning": 2,
+    "pair_hmm_gap_continuation_penalty": 15,
+    "phred_scaled_global_read_mismapping_rate": 35,
+    "standard_min_confidence_threshold_for_calling": 81.57247655548082,
+    "pcr_indel_model": "AGGRESSIVE",
+    "recover_all_dangling_branches": false,
+    "sample_ploidy": 2,
+    "emit_ref_confidence": "NONE",
+    "pruning_lod_threshold": 2.302585,
+    "adaptive_pruning_initial_error_rate": 0.001,
+    "dont_use_soft_clipped_bases": false
+   }
+  },
+  {
+   "cell": "(5, 1, 0, 'AGGRESSIVE', 1)",
+   "L": 10.0767,
+   "score": 82.14203755795609,
+   "cfg": {
+    "active_probability_threshold": 0.023079008732899614,
+    "assembly_region_padding": 21,
+    "base_quality_score_threshold": 32,
+    "contamination_fraction_to_filter": 0.032302428039929415,
+    "heterozygosity": 0.004404483719502518,
+    "indel_heterozygosity": 2.5209381493276136e-05,
+    "max_alternate_alleles": 4,
+    "max_assembly_region_size": 109,
+    "max_num_haplotypes_in_population": 73,
+    "min_assembly_region_size": 108,
+    "min_base_quality_score": 10,
+    "min_dangling_branch_length": 19,
+    "min_mapping_quality_score": 60,
+    "min_pruning": 5,
+    "pair_hmm_gap_continuation_penalty": 25,
+    "phred_scaled_global_read_mismapping_rate": 44,
+    "standard_min_confidence_threshold_for_calling": 75.17334180577923,
+    "pcr_indel_model": "AGGRESSIVE",
+    "recover_all_dangling_branches": false,
+    "sample_ploidy": 2,
+    "emit_ref_confidence": "NONE",
+    "pruning_lod_threshold": 2.302585,
+    "adaptive_pruning_initial_error_rate": 0.001,
+    "dont_use_soft_clipped_bases": false
+   }
+  },
+  {
+   "cell": "(3, 0, 0, 'AGGRESSIVE', 1)",
+   "L": 10.1314,
+   "score": 81.96436078102562,
+   "cfg": {
+    "active_probability_threshold": 0.023079008732899614,
+    "assembly_region_padding": 21,
+    "base_quality_score_threshold": 32,
+    "contamination_fraction_to_filter": 0.027251946697479136,
+    "heterozygosity": 0.00557372138493181,
+    "indel_heterozygosity": 1.3635834708509044e-05,
+    "max_alternate_alleles": 3,
+    "max_assembly_region_size": 109,
+    "max_num_haplotypes_in_population": 92,
+    "min_assembly_region_size": 41,
+    "min_base_quality_score": 19,
+    "min_dangling_branch_length": 20,
+    "min_mapping_quality_score": 60,
+    "min_pruning": 3,
+    "pair_hmm_gap_continuation_penalty": 16,
+    "phred_scaled_global_read_mismapping_rate": 35,
+    "standard_min_confidence_threshold_for_calling": 81.66308761480741,
+    "pcr_indel_model": "AGGRESSIVE",
+    "recover_all_dangling_branches": false,
+    "sample_ploidy": 2,
+    "emit_ref_confidence": "NONE",
+    "pruning_lod_threshold": 2.302585,
+    "adaptive_pruning_initial_error_rate": 0.001,
+    "dont_use_soft_clipped_bases": false
+   }
+  },
+  {
+   "cell": "(2, 1, 0, 'AGGRESSIVE', 0)",
+   "L": 10.1833,
+   "score": 81.83337159447069,
+   "cfg": {
+    "active_probability_threshold": 0.023079008732899614,
+    "assembly_region_padding": 13,
+    "base_quality_score_threshold": 32,
+    "contamination_fraction_to_filter": 0.029043426497524095,
+    "heterozygosity": 0.0051972641670841625,
+    "indel_heterozygosity": 1.6209051841005657e-05,
+    "max_alternate_alleles": 4,
+    "max_assembly_region_size": 109,
+    "max_num_haplotypes_in_population": 70,
+    "min_assembly_region_size": 108,
+    "min_base_quality_score": 16,
+    "min_dangling_branch_length": 19,
+    "min_mapping_quality_score": 60,
+    "min_pruning": 2,
+    "pair_hmm_gap_continuation_penalty": 20,
+    "phred_scaled_global_read_mismapping_rate": 37,
+    "standard_min_confidence_threshold_for_calling": 80.26228307466418,
+    "pcr_indel_model": "AGGRESSIVE",
+    "recover_all_dangling_branches": false,
+    "sample_ploidy": 2,
+    "emit_ref_confidence": "NONE",
+    "pruning_lod_threshold": 2.302585,
+    "adaptive_pruning_initial_error_rate": 0.001,
+    "dont_use_soft_clipped_bases": false
+   }
+  },
+  {
+   "cell": "(2, 1, 1, 'AGGRESSIVE', 0)",
+   "L": 10.2293,
+   "score": 81.90261216280467,
+   "cfg": {
+    "active_probability_threshold": 0.008616659765555505,
+    "assembly_region_padding": 0,
+    "base_quality_score_threshold": 33,
+    "contamination_fraction_to_filter": 0.027361837524790912,
+    "heterozygosity": 0.004009718378431297,
+    "indel_heterozygosity": 1.97702036171192e-05,
+    "max_alternate_alleles": 6,
+    "max_assembly_region_size": 200,
+    "max_num_haplotypes_in_population": 72,
+    "min_assembly_region_size": 130,
+    "min_base_quality_score": 14,
+    "min_dangling_branch_length": 19,
+    "min_mapping_quality_score": 60,
+    "min_pruning": 2,
+    "pair_hmm_gap_continuation_penalty": 23,
+    "phred_scaled_global_read_mismapping_rate": 38,
+    "standard_min_confidence_threshold_for_calling": 79.41076956235307,
+    "pcr_indel_model": "AGGRESSIVE",
+    "recover_all_dangling_branches": false,
+    "sample_ploidy": 2,
+    "emit_ref_confidence": "NONE",
+    "pruning_lod_threshold": 2.302585,
+    "adaptive_pruning_initial_error_rate": 0.001,
+    "dont_use_soft_clipped_bases": false
+   }
+  },
+  {
+   "cell": "(3, 1, 1, 'CONSERVATIVE', 1)",
+   "L": 10.3081,
+   "score": 81.75167779850109,
+   "cfg": {
+    "active_probability_threshold": 0.023099093342497694,
+    "assembly_region_padding": 21,
+    "base_quality_score_threshold": 35,
+    "contamination_fraction_to_filter": 0.029043426497524095,
+    "heterozygosity": 0.0038490264088347223,
+    "indel_heterozygosity": 2.1471356385350614e-05,
+    "max_alternate_alleles": 3,
+    "max_assembly_region_size": 253,
+    "max_num_haplotypes_in_population": 79,
+    "min_assembly_region_size": 120,
+    "min_base_quality_score": 15,
+    "min_dangling_branch_length": 20,
+    "min_mapping_quality_score": 60,
+    "min_pruning": 3,
+    "pair_hmm_gap_continuation_penalty": 19,
+    "phred_scaled_global_read_mismapping_rate": 44,
+    "standard_min_confidence_threshold_for_calling": 85.88513013652116,
+    "pcr_indel_model": "CONSERVATIVE",
+    "recover_all_dangling_branches": true,
+    "sample_ploidy": 2,
+    "emit_ref_confidence": "NONE",
+    "pruning_lod_threshold": 2.302585,
+    "adaptive_pruning_initial_error_rate": 0.001,
+    "dont_use_soft_clipped_bases": false
+   }
+  },
+  {
+   "cell": "(4, 0, 0, 'AGGRESSIVE', 1)",
+   "L": 10.3347,
+   "score": 82.00041839124442,
+   "cfg": {
+    "active_probability_threshold": 0.023079008732899614,
+    "assembly_region_padding": 21,
+    "base_quality_score_threshold": 33,
+    "contamination_fraction_to_filter": 0.027251946697479136,
+    "heterozygosity": 0.00557372138493181,
+    "indel_heterozygosity": 1.3635834708509044e-05,
+    "max_alternate_alleles": 3,
+    "max_assembly_region_size": 100,
+    "max_num_haplotypes_in_population": 92,
+    "min_assembly_region_size": 41,
+    "min_base_quality_score": 19,
+    "min_dangling_branch_length": 20,
+    "min_mapping_quality_score": 60,
+    "min_pruning": 4,
+    "pair_hmm_gap_continuation_penalty": 17,
+    "phred_scaled_global_read_mismapping_rate": 35,
+    "standard_min_confidence_threshold_for_calling": 81.66308761480741,
+    "pcr_indel_model": "AGGRESSIVE",
+    "recover_all_dangling_branches": false,
+    "sample_ploidy": 2,
+    "emit_ref_confidence": "NONE",
+    "pruning_lod_threshold": 2.302585,
+    "adaptive_pruning_initial_error_rate": 0.001,
+    "dont_use_soft_clipped_bases": false
+   }
+  },
+  {
+   "cell": "(2, 0, 1, 'AGGRESSIVE', 1)",
+   "L": 10.3615,
+   "score": 81.7848202278462,
+   "cfg": {
+    "active_probability_threshold": 0.023079008732899614,
+    "assembly_region_padding": 21,
+    "base_quality_score_threshold": 34,
+    "contamination_fraction_to_filter": 0.027251946697479136,
+    "heterozygosity": 0.0053919153014291244,
+    "indel_heterozygosity": 1.6403922717475376e-05,
+    "max_alternate_alleles": 3,
+    "max_assembly_region_size": 225,
+    "max_num_haplotypes_in_population": 91,
+    "min_assembly_region_size": 25,
+    "min_base_quality_score": 10,
+    "min_dangling_branch_length": 20,
+    "min_mapping_quality_score": 60,
+    "min_pruning": 2,
+    "pair_hmm_gap_continuation_penalty": 17,
+    "phred_scaled_global_read_mismapping_rate": 35,
+    "standard_min_confidence_threshold_for_calling": 78.22845870351645,
+    "pcr_indel_model": "AGGRESSIVE",
+    "recover_all_dangling_branches": false,
+    "sample_ploidy": 2,
+    "emit_ref_confidence": "NONE",
+    "pruning_lod_threshold": 2.302585,
+    "adaptive_pruning_initial_error_rate": 0.001,
+    "dont_use_soft_clipped_bases": false
+   }
+  },
+  {
+   "cell": "(3, 1, 0, 'AGGRESSIVE', 0)",
+   "L": 10.3836,
+   "score": 81.71866052650711,
+   "cfg": {
+    "active_probability_threshold": 0.023079008732899614,
+    "assembly_region_padding": 13,
+    "base_quality_score_threshold": 32,
+    "contamination_fraction_to_filter": 0.029043426497524095,
+    "heterozygosity": 0.0051972641670841625,
+    "indel_heterozygosity": 1.6209051841005657e-05,
+    "max_alternate_alleles": 4,
+    "max_assembly_region_size": 109,
+    "max_num_haplotypes_in_population": 70,
+    "min_assembly_region_size": 108,
+    "min_base_quality_score": 16,
+    "min_dangling_branch_length": 19,
+    "min_mapping_quality_score": 60,
+    "min_pruning": 3,
+    "pair_hmm_gap_continuation_penalty": 12,
+    "phred_scaled_global_read_mismapping_rate": 37,
+    "standard_min_confidence_threshold_for_calling": 80.26228307466418,
+    "pcr_indel_model": "AGGRESSIVE",
+    "recover_all_dangling_branches": false,
+    "sample_ploidy": 2,
+    "emit_ref_confidence": "NONE",
+    "pruning_lod_threshold": 2.302585,
+    "adaptive_pruning_initial_error_rate": 0.001,
+    "dont_use_soft_clipped_bases": false
+   }
+  },
+  {
+   "cell": "(2, 1, 1, 'AGGRESSIVE', 1)",
+   "L": 10.3875,
+   "score": 81.83128798091212,
+   "cfg": {
+    "active_probability_threshold": 0.023079008732899614,
+    "assembly_region_padding": 21,
+    "base_quality_score_threshold": 34,
+    "contamination_fraction_to_filter": 0.02202624866269492,
+    "heterozygosity": 0.01,
+    "indel_heterozygosity": 4.0242639049996336e-05,
+    "max_alternate_alleles": 4,
+    "max_assembly_region_size": 355,
+    "max_num_haplotypes_in_population": 69,
+    "min_assembly_region_size": 144,
+    "min_base_quality_score": 14,
+    "min_dangling_branch_length": 19,
+    "min_mapping_quality_score": 60,
+    "min_pruning": 2,
+    "pair_hmm_gap_continuation_penalty": 16,
+    "phred_scaled_global_read_mismapping_rate": 38,
+    "standard_min_confidence_threshold_for_calling": 82.07795351633577,
+    "pcr_indel_model": "AGGRESSIVE",
+    "recover_all_dangling_branches": false,
+    "sample_ploidy": 2,
+    "emit_ref_confidence": "NONE",
+    "pruning_lod_threshold": 2.302585,
+    "adaptive_pruning_initial_error_rate": 0.001,
+    "dont_use_soft_clipped_bases": false
+   }
+  },
+  {
+   "cell": "(2, 2, 1, 'AGGRESSIVE', 1)",
+   "L": 10.3875,
+   "score": 81.83128798091212,
+   "cfg": {
+    "active_probability_threshold": 0.023079008732899614,
+    "assembly_region_padding": 21,
+    "base_quality_score_threshold": 34,
+    "contamination_fraction_to_filter": 0.02202624866269492,
+    "heterozygosity": 0.01,
+    "indel_heterozygosity": 4.0242639049996336e-05,
+    "max_alternate_alleles": 4,
+    "max_assembly_region_size": 355,
+    "max_num_haplotypes_in_population": 69,
+    "min_assembly_region_size": 150,
+    "min_base_quality_score": 14,
+    "min_dangling_branch_length": 19,
+    "min_mapping_quality_score": 60,
+    "min_pruning": 2,
+    "pair_hmm_gap_continuation_penalty": 16,
+    "phred_scaled_global_read_mismapping_rate": 38,
+    "standard_min_confidence_threshold_for_calling": 82.07795351633577,
+    "pcr_indel_model": "AGGRESSIVE",
+    "recover_all_dangling_branches": false,
+    "sample_ploidy": 2,
+    "emit_ref_confidence": "NONE",
+    "pruning_lod_threshold": 2.302585,
+    "adaptive_pruning_initial_error_rate": 0.001,
+    "dont_use_soft_clipped_bases": false
+   }
+  },
+  {
+   "cell": "(3, 1, 1, 'AGGRESSIVE', 0)",
+   "L": 10.4233,
+   "score": 81.92442827883863,
+   "cfg": {
+    "active_probability_threshold": 0.015838748260185363,
+    "assembly_region_padding": 9,
+    "base_quality_score_threshold": 35,
+    "contamination_fraction_to_filter": 0.025459647814683153,
+    "heterozygosity": 0.0027336553736074056,
+    "indel_heterozygosity": 1e-05,
+    "max_alternate_alleles": 2,
+    "max_assembly_region_size": 313,
+    "max_num_haplotypes_in_population": 69,
+    "min_assembly_region_size": 108,
+    "min_base_quality_score": 14,
+    "min_dangling_branch_length": 18,
+    "min_mapping_quality_score": 60,
+    "min_pruning": 3,
+    "pair_hmm_gap_continuation_penalty": 27,
+    "phred_scaled_global_read_mismapping_rate": 39,
+    "standard_min_confidence_threshold_for_calling": 71.25354344814288,
+    "pcr_indel_model": "AGGRESSIVE",
+    "recover_all_dangling_branches": true,
+    "sample_ploidy": 2,
+    "emit_ref_confidence": "NONE",
+    "pruning_lod_threshold": 2.302585,
+    "adaptive_pruning_initial_error_rate": 0.001,
+    "dont_use_soft_clipped_bases": false
+   }
+  },
+  {
+   "cell": "(3, 0, 1, 'AGGRESSIVE', 1)",
+   "L": 10.4258,
+   "score": 81.61961378643545,
+   "cfg": {
+    "active_probability_threshold": 0.023079008732899614,
+    "assembly_region_padding": 21,
+    "base_quality_score_threshold": 34,
+    "contamination_fraction_to_filter": 0.027251946697479136,
+    "heterozygosity": 0.0015216075934453785,
+    "indel_heterozygosity": 1.6403922717475376e-05,
+    "max_alternate_alleles": 3,
+    "max_assembly_region_size": 225,
+    "max_num_haplotypes_in_population": 92,
+    "min_assembly_region_size": 17,
+    "min_base_quality_score": 10,
+    "min_dangling_branch_length": 18,
+    "min_mapping_quality_score": 60,
+    "min_pruning": 3,
+    "pair_hmm_gap_continuation_penalty": 16,
+    "phred_scaled_global_read_mismapping_rate": 35,
+    "standard_min_confidence_threshold_for_calling": 81.57247655548082,
+    "pcr_indel_model": "AGGRESSIVE",
+    "recover_all_dangling_branches": true,
+    "sample_ploidy": 2,
+    "emit_ref_confidence": "NONE",
+    "pruning_lod_threshold": 2.302585,
+    "adaptive_pruning_initial_error_rate": 0.001,
+    "dont_use_soft_clipped_bases": false
+   }
+  },
+  {
+   "cell": "(3, 0, 1, 'CONSERVATIVE', 1)",
+   "L": 10.4357,
+   "score": 81.70250276645258,
+   "cfg": {
+    "active_probability_threshold": 0.023099093342497694,
+    "assembly_region_padding": 21,
+    "base_quality_score_threshold": 35,
+    "contamination_fraction_to_filter": 0.029043426497524095,
+    "heterozygosity": 0.004095272101749756,
+    "indel_heterozygosity": 2.1471356385350614e-05,
+    "max_alternate_alleles": 3,
+    "max_assembly_region_size": 253,
+    "max_num_haplotypes_in_population": 79,
+    "min_assembly_region_size": 49,
+    "min_base_quality_score": 15,
+    "min_dangling_branch_length": 20,
+    "min_mapping_quality_score": 59,
+    "min_pruning": 3,
+    "pair_hmm_gap_continuation_penalty": 22,
+    "phred_scaled_global_read_mismapping_rate": 44,
+    "standard_min_confidence_threshold_for_calling": 85.88513013652116,
+    "pcr_indel_model": "CONSERVATIVE",
+    "recover_all_dangling_branches": true,
+    "sample_ploidy": 2,
+    "emit_ref_confidence": "NONE",
+    "pruning_lod_threshold": 2.302585,
+    "adaptive_pruning_initial_error_rate": 0.001,
+    "dont_use_soft_clipped_bases": false
+   }
+  },
+  {
+   "cell": "(3, 2, 1, 'AGGRESSIVE', 1)",
+   "L": 10.4747,
+   "score": 81.7005854683188,
+   "cfg": {
+    "active_probability_threshold": 0.023079008732899614,
+    "assembly_region_padding": 21,
+    "base_quality_score_threshold": 34,
+    "contamination_fraction_to_filter": 0.01651559321849551,
+    "heterozygosity": 0.004870855978457283,
+    "indel_heterozygosity": 3.672292398973823e-05,
+    "max_alternate_alleles": 4,
+    "max_assembly_region_size": 338,
+    "max_num_haplotypes_in_population": 45,
+    "min_assembly_region_size": 158,
+    "min_base_quality_score": 10,
+    "min_dangling_branch_length": 19,
+    "min_mapping_quality_score": 60,
+    "min_pruning": 3,
+    "pair_hmm_gap_continuation_penalty": 19,
+    "phred_scaled_global_read_mismapping_rate": 38,
+    "standard_min_confidence_threshold_for_calling": 86.82928440759468,
+    "pcr_indel_model": "AGGRESSIVE",
+    "recover_all_dangling_branches": true,
+    "sample_ploidy": 2,
+    "emit_ref_confidence": "NONE",
+    "pruning_lod_threshold": 2.302585,
+    "adaptive_pruning_initial_error_rate": 0.001,
+    "dont_use_soft_clipped_bases": false
+   }
+  },
+  {
+   "cell": "(4, 1, 1, 'AGGRESSIVE', 1)",
+   "L": 10.4854,
+   "score": 81.60324438762377,
+   "cfg": {
+    "active_probability_threshold": 0.023079008732899614,
+    "assembly_region_padding": 21,
+    "base_quality_score_threshold": 34,
+    "contamination_fraction_to_filter": 0.01651559321849551,
+    "heterozygosity": 0.004870855978457283,
+    "indel_heterozygosity": 3.672292398973823e-05,
+    "max_alternate_alleles": 4,
+    "max_assembly_region_size": 338,
+    "max_num_haplotypes_in_population": 69,
+    "min_assembly_region_size": 132,
+    "min_base_quality_score": 15,
+    "min_dangling_branch_length": 19,
+    "min_mapping_quality_score": 60,
+    "min_pruning": 4,
+    "pair_hmm_gap_continuation_penalty": 19,
+    "phred_scaled_global_read_mismapping_rate": 38,
+    "standard_min_confidence_threshold_for_calling": 79.83832785102123,
+    "pcr_indel_model": "AGGRESSIVE",
+    "recover_all_dangling_branches": true,
+    "sample_ploidy": 2,
+    "emit_ref_confidence": "NONE",
+    "pruning_lod_threshold": 2.302585,
+    "adaptive_pruning_initial_error_rate": 0.001,
+    "dont_use_soft_clipped_bases": false
+   }
+  },
+  {
+   "cell": "(3, 2, 1, 'CONSERVATIVE', 2)",
+   "L": 10.5376,
+   "score": 81.54380735201914,
+   "cfg": {
+    "active_probability_threshold": 0.017963502617306483,
+    "assembly_region_padding": 188,
+    "base_quality_score_threshold": 33,
+    "contamination_fraction_to_filter": 0.0315574007376549,
+    "heterozygosity": 0.004555490807229763,
+    "indel_heterozygosity": 0.0001599924082013334,
+    "max_alternate_alleles": 8,
+    "max_assembly_region_size": 217,
+    "max_num_haplotypes_in_population": 81,
+    "min_assembly_region_size": 189,
+    "min_base_quality_score": 16,
+    "min_dangling_branch_length": 20,
+    "min_mapping_quality_score": 60,
+    "min_pruning": 3,
+    "pair_hmm_gap_continuation_penalty": 21,
+    "phred_scaled_global_read_mismapping_rate": 32,
+    "standard_min_confidence_threshold_for_calling": 76.96148336667545,
+    "pcr_indel_model": "CONSERVATIVE",
+    "recover_all_dangling_branches": true,
+    "sample_ploidy": 2,
+    "emit_ref_confidence": "NONE",
+    "pruning_lod_threshold": 2.302585,
+    "adaptive_pruning_initial_error_rate": 0.001,
+    "dont_use_soft_clipped_bases": false
+   }
+  }
+ ],
+ "call_sets": 9533,
+ "best_hist": [
+  [
+   2.0,
+   9.5905
+  ],
+  [
+   4.1,
+   9.5905
+  ],
+  [
+   6.1,
+   9.5152
+  ],
+  [
+   8.1,
+   9.5152
+  ],
+  [
+   10.1,
+   9.5152
+  ],
+  [
+   12.1,
+   9.4896
+  ],
+  [
+   14.1,
+   9.4742
+  ],
+  [
+   16.1,
+   9.4728
+  ],
+  [
+   18.1,
+   9.4728
+  ],
+  [
+   20.1,
+   9.4728
+  ],
+  [
+   22.1,
+   9.4728
+  ],
+  [
+   24.1,
+   9.4722
+  ],
+  [
+   26.1,
+   9.4665
+  ],
+  [
+   28.1,
+   9.4644
+  ],
+  [
+   30.1,
+   9.4605
+  ],
+  [
+   32.1,
+   9.4605
+  ],
+  [
+   34.1,
+   9.4549
+  ],
+  [
+   36.1,
+   9.4549
+  ],
+  [
+   38.1,
+   9.4542
+  ],
+  [
+   40.1,
+   9.4542
+  ],
+  [
+   42.1,
+   9.439
+  ],
+  [
+   44.2,
+   9.439
+  ],
+  [
+   46.2,
+   9.439
+  ],
+  [
+   48.2,
+   9.439
+  ],
+  [
+   50.2,
+   9.439
+  ],
+  [
+   52.2,
+   9.439
+  ],
+  [
+   54.2,
+   9.439
+  ],
+  [
+   56.2,
+   9.439
+  ],
+  [
+   58.2,
+   9.439
+  ],
+  [
+   60.2,
+   9.439
+  ],
+  [
+   62.2,
+   9.439
+  ],
+  [
+   64.2,
+   9.439
+  ],
+  [
+   66.2,
+   9.439
+  ],
+  [
+   68.2,
+   9.439
+  ],
+  [
+   70.3,
+   9.439
+  ],
+  [
+   72.3,
+   9.439
+  ],
+  [
+   74.3,
+   9.439
+  ],
+  [
+   76.3,
+   9.439
+  ],
+  [
+   78.3,
+   9.439
+  ],
+  [
+   80.3,
+   9.439
+  ],
+  [
+   82.3,
+   9.439
+  ],
+  [
+   84.3,
+   9.439
+  ],
+  [
+   86.4,
+   9.439
+  ],
+  [
+   88.4,
+   9.439
+  ]
+ ],
+ "elites": [
+  {
+   "L": 9.439,
+   "near": [
+    3,
+    "?",
+    82.87217237235079
+   ],
+   "diff": {
+    "region_fp_snp": 2.0,
+    "region_fp_indel": -4.0,
+    "titv_query_snp": 0.008462,
+    "hethom_query_snp": 0.017943,
+    "hethom_query_indel": -0.049958
+   },
+   "alts": 88,
+   "cfg": {
+    "active_probability_threshold": 0.023079008732899614,
+    "assembly_region_padding": 21,
+    "base_quality_score_threshold": 32,
+    "contamination_fraction_to_filter": 0.03057818542896708,
+    "heterozygosity": 0.00472463461388799,
+    "indel_heterozygosity": 4.364232361766834e-05,
+    "max_alternate_alleles": 6,
+    "max_assembly_region_size": 108,
+    "max_num_haplotypes_in_population": 91,
+    "min_assembly_region_size": 107,
+    "min_base_quality_score": 10,
+    "min_dangling_branch_length": 14,
+    "min_mapping_quality_score": 60,
+    "min_pruning": 2,
+    "pair_hmm_gap_continuation_penalty": 22,
+    "phred_scaled_global_read_mismapping_rate": 38,
+    "standard_min_confidence_threshold_for_calling": 80.05619926124882,
+    "pcr_indel_model": "AGGRESSIVE",
+    "recover_all_dangling_branches": false,
+    "sample_ploidy": 2,
+    "emit_ref_confidence": "NONE",
+    "pruning_lod_threshold": 2.302585,
+    "adaptive_pruning_initial_error_rate": 0.001,
+    "dont_use_soft_clipped_bases": false
+   }
+  },
+  {
+   "L": 9.439,
+   "near": [
+    3,
+    "?",
+    82.87217237235079
+   ],
+   "diff": {
+    "region_fp_snp": 2.0,
+    "region_fp_indel": -4.0,
+    "titv_query_snp": 0.008462,
+    "hethom_query_snp": 0.017943,
+    "hethom_query_indel": -0.047588
+   },
+   "alts": 44,
+   "cfg": {
+    "active_probability_threshold": 0.022923571049882793,
+    "assembly_region_padding": 21,
+    "base_quality_score_threshold": 32,
+    "contamination_fraction_to_filter": 0.026921974403103174,
+    "heterozygosity": 0.00472463461388799,
+    "indel_heterozygosity": 4.544385981098117e-05,
+    "max_alternate_alleles": 6,
+    "max_assembly_region_size": 108,
+    "max_num_haplotypes_in_population": 94,
+    "min_assembly_region_size": 107,
+    "min_base_quality_score": 10,
+    "min_dangling_branch_length": 14,
+    "min_mapping_quality_score": 60,
+    "min_pruning": 2,
+    "pair_hmm_gap_continuation_penalty": 22,
+    "phred_scaled_global_read_mismapping_rate": 38,
+    "standard_min_confidence_threshold_for_calling": 80.14419961675151,
+    "pcr_indel_model": "AGGRESSIVE",
+    "recover_all_dangling_branches": false,
+    "sample_ploidy": 2,
+    "emit_ref_confidence": "NONE",
+    "pruning_lod_threshold": 2.302585,
+    "adaptive_pruning_initial_error_rate": 0.001,
+    "dont_use_soft_clipped_bases": false
+   }
+  },
+  {
+   "L": 9.439,
+   "near": [
+    3,
+    "?",
+    82.87217237235079
+   ],
+   "diff": {
+    "region_fp_snp": 3.0,
+    "region_fp_indel": -4.0,
+    "titv_query_snp": 0.008834,
+    "hethom_query_snp": 0.017806,
+    "hethom_query_indel": -0.049958
+   },
+   "alts": 31,
+   "cfg": {
+    "active_probability_threshold": 0.023133562325119806,
+    "assembly_region_padding": 21,
+    "base_quality_score_threshold": 32,
+    "contamination_fraction_to_filter": 0.026921974403103174,
+    "heterozygosity": 0.00472463461388799,
+    "indel_heterozygosity": 4.544385981098117e-05,
+    "max_alternate_alleles": 6,
+    "max_assembly_region_size": 108,
+    "max_num_haplotypes_in_population": 94,
+    "min_assembly_region_size": 107,
+    "min_base_quality_score": 10,
+    "min_dangling_branch_length": 14,
+    "min_mapping_quality_score": 60,
+    "min_pruning": 2,
+    "pair_hmm_gap_continuation_penalty": 22,
+    "phred_scaled_global_read_mismapping_rate": 38,
+    "standard_min_confidence_threshold_for_calling": 80.05619926124882,
+    "pcr_indel_model": "AGGRESSIVE",
+    "recover_all_dangling_branches": false,
+    "sample_ploidy": 2,
+    "emit_ref_confidence": "NONE",
+    "pruning_lod_threshold": 2.302585,
+    "adaptive_pruning_initial_error_rate": 0.001,
+    "dont_use_soft_clipped_bases": false
+   }
+  },
+  {
+   "L": 9.4391,
+   "near": [
+    3,
+    "?",
+    82.87217237235079
+   ],
+   "diff": {
+    "region_fp_snp": 3.0,
+    "region_fp_indel": -4.0,
+    "titv_query_snp": 0.008648,
+    "hethom_query_snp": 0.018109,
+    "hethom_query_indel": -0.049958
+   },
+   "alts": 9,
+   "cfg": {
+    "active_probability_threshold": 0.023133562325119806,
+    "assembly_region_padding": 21,
+    "base_quality_score_threshold": 32,
+    "contamination_fraction_to_filter": 0.025877028024755746,
+    "heterozygosity": 0.004774054913124115,
+    "indel_heterozygosity": 4.411360364009615e-05,
+    "max_alternate_alleles": 5,
+    "max_assembly_region_size": 109,
+    "max_num_haplotypes_in_population": 94,
+    "min_assembly_region_size": 108,
+    "min_base_quality_score": 10,
+    "min_dangling_branch_length": 14,
+    "min_mapping_quality_score": 60,
+    "min_pruning": 2,
+    "pair_hmm_gap_continuation_penalty": 22,
+    "phred_scaled_global_read_mismapping_rate": 38,
+    "standard_min_confidence_threshold_for_calling": 80.05619926124882,
+    "pcr_indel_model": "AGGRESSIVE",
+    "recover_all_dangling_branches": false,
+    "sample_ploidy": 2,
+    "emit_ref_confidence": "NONE",
+    "pruning_lod_threshold": 2.302585,
+    "adaptive_pruning_initial_error_rate": 0.001,
+    "dont_use_soft_clipped_bases": false
+   }
+  },
+  {
+   "L": 9.4396,
+   "near": [
+    3,
+    "?",
+    82.87217237235079
+   ],
+   "diff": {
+    "region_fp_snp": 2.0,
+    "region_fp_indel": -4.0,
+    "titv_query_snp": 0.008277,
+    "hethom_query_snp": 0.017776,
+    "hethom_query_indel": -0.049958
+   },
+   "alts": 43,
+   "cfg": {
+    "active_probability_threshold": 0.023045620201394338,
+    "assembly_region_padding": 21,
+    "base_quality_score_threshold": 32,
+    "contamination_fraction_to_filter": 0.025618019433868978,
+    "heterozygosity": 0.00472463461388799,
+    "indel_heterozygosity": 4.582703678874333e-05,
+    "max_alternate_alleles": 7,
+    "max_assembly_region_size": 108,
+    "max_num_haplotypes_in_population": 83,
+    "min_assembly_region_size": 108,
+    "min_base_quality_score": 10,
+    "min_dangling_branch_length": 14,
+    "min_mapping_quality_score": 60,
+    "min_pruning": 2,
+    "pair_hmm_gap_continuation_penalty": 22,
+    "phred_scaled_global_read_mismapping_rate": 38,
+    "standard_min_confidence_threshold_for_calling": 80.05619926124882,
+    "pcr_indel_model": "AGGRESSIVE",
+    "recover_all_dangling_branches": false,
+    "sample_ploidy": 2,
+    "emit_ref_confidence": "NONE",
+    "pruning_lod_threshold": 2.302585,
+    "adaptive_pruning_initial_error_rate": 0.001,
+    "dont_use_soft_clipped_bases": false
+   }
+  },
+  {
+   "L": 9.4397,
+   "near": [
+    3,
+    "?",
+    82.87217237235079
+   ],
+   "diff": {
+    "region_fp_snp": 3.0,
+    "region_fp_indel": -4.0,
+    "titv_query_snp": 0.008462,
+    "hethom_query_snp": 0.017943,
+    "hethom_query_indel": -0.049958
+   },
+   "alts": 35,
+   "cfg": {
+    "active_probability_threshold": 0.023079008732899614,
+    "assembly_region_padding": 21,
+    "base_quality_score_threshold": 32,
+    "contamination_fraction_to_filter": 0.026175773774836448,
+    "heterozygosity": 0.0047740540934864744,
+    "indel_heterozygosity": 3.087754298948149e-05,
+    "max_alternate_alleles": 7,
+    "max_assembly_region_size": 109,
+    "max_num_haplotypes_in_population": 92,
+    "min_assembly_region_size": 106,
+    "min_base_quality_score": 10,
+    "min_dangling_branch_length": 14,
+    "min_mapping_quality_score": 60,
+    "min_pruning": 2,
+    "pair_hmm_gap_continuation_penalty": 22,
+    "phred_scaled_global_read_mismapping_rate": 38,
+    "standard_min_confidence_threshold_for_calling": 80.05619926124882,
+    "pcr_indel_model": "AGGRESSIVE",
+    "recover_all_dangling_branches": false,
+    "sample_ploidy": 2,
+    "emit_ref_confidence": "NONE",
+    "pruning_lod_threshold": 2.302585,
+    "adaptive_pruning_initial_error_rate": 0.001,
+    "dont_use_soft_clipped_bases": false
+   }
+  },
+  {
+   "L": 9.4397,
+   "near": [
+    3,
+    "?",
+    82.87217237235079
+   ],
+   "diff": {
+    "region_fp_snp": 3.0,
+    "region_fp_indel": -4.0,
+    "titv_query_snp": 0.008462,
+    "hethom_query_snp": 0.017943,
+    "hethom_query_indel": -0.047588
+   },
+   "alts": 17,
+   "cfg": {
+    "active_probability_threshold": 0.022941413649674582,
+    "assembly_region_padding": 21,
+    "base_quality_score_threshold": 32,
+    "contamination_fraction_to_filter": 0.025877028024755746,
+    "heterozygosity": 0.00472463461388799,
+    "indel_heterozygosity": 3.652025965110094e-05,
+    "max_alternate_alleles": 4,
+    "max_assembly_region_size": 109,
+    "max_num_haplotypes_in_population": 94,
+    "min_assembly_region_size": 106,
+    "min_base_quality_score": 10,
+    "min_dangling_branch_length": 14,
+    "min_mapping_quality_score": 60,
+    "min_pruning": 2,
+    "pair_hmm_gap_continuation_penalty": 22,
+    "phred_scaled_global_read_mismapping_rate": 38,
+    "standard_min_confidence_threshold_for_calling": 80.05619926124882,
+    "pcr_indel_model": "AGGRESSIVE",
+    "recover_all_dangling_branches": false,
+    "sample_ploidy": 2,
+    "emit_ref_confidence": "NONE",
+    "pruning_lod_threshold": 2.302585,
+    "adaptive_pruning_initial_error_rate": 0.001,
+    "dont_use_soft_clipped_bases": false
+   }
+  },
+  {
+   "L": 9.4401,
+   "near": [
+    3,
+    "?",
+    82.87217237235079
+   ],
+   "diff": {
+    "region_fp_snp": 4.0,
+    "region_fp_indel": -4.0,
+    "titv_query_snp": 0.008834,
+    "hethom_query_snp": 0.017336,
+    "hethom_query_indel": -0.049958
+   },
+   "alts": 33,
+   "cfg": {
+    "active_probability_threshold": 0.023079008732899614,
+    "assembly_region_padding": 21,
+    "base_quality_score_threshold": 32,
+    "contamination_fraction_to_filter": 0.02313705227492758,
+    "heterozygosity": 0.00472463461388799,
+    "indel_heterozygosity": 2.7669632362700736e-05,
+    "max_alternate_alleles": 4,
+    "max_assembly_region_size": 108,
+    "max_num_haplotypes_in_population": 92,
+    "min_assembly_region_size": 108,
+    "min_base_quality_score": 10,
+    "min_dangling_branch_length": 13,
+    "min_mapping_quality_score": 60,
+    "min_pruning": 2,
+    "pair_hmm_gap_continuation_penalty": 22,
+    "phred_scaled_global_read_mismapping_rate": 38,
+    "standard_min_confidence_threshold_for_calling": 80.05619926124882,
+    "pcr_indel_model": "AGGRESSIVE",
+    "recover_all_dangling_branches": false,
+    "sample_ploidy": 2,
+    "emit_ref_confidence": "NONE",
+    "pruning_lod_threshold": 2.302585,
+    "adaptive_pruning_initial_error_rate": 0.001,
+    "dont_use_soft_clipped_bases": false
+   }
+  },
+  {
+   "L": 9.4401,
+   "near": [
+    3,
+    "?",
+    82.87217237235079
+   ],
+   "diff": {
+    "region_fp_snp": 4.0,
+    "region_fp_indel": -4.0,
+    "titv_query_snp": 0.008834,
+    "hethom_query_snp": 0.017336,
+    "hethom_query_indel": -0.047588
+   },
+   "alts": 20,
+   "cfg": {
+    "active_probability_threshold": 0.022923990831232446,
+    "assembly_region_padding": 21,
+    "base_quality_score_threshold": 32,
+    "contamination_fraction_to_filter": 0.024765201289888822,
+    "heterozygosity": 0.00472463461388799,
+    "indel_heterozygosity": 4.4545067264658546e-05,
+    "max_alternate_alleles": 7,
+    "max_assembly_region_size": 108,
+    "max_num_haplotypes_in_population": 96,
+    "min_assembly_region_size": 108,
+    "min_base_quality_score": 10,
+    "min_dangling_branch_length": 13,
+    "min_mapping_quality_score": 60,
+    "min_pruning": 2,
+    "pair_hmm_gap_continuation_penalty": 22,
+    "phred_scaled_global_read_mismapping_rate": 38,
+    "standard_min_confidence_threshold_for_calling": 80.05619926124882,
+    "pcr_indel_model": "AGGRESSIVE",
+    "recover_all_dangling_branches": false,
+    "sample_ploidy": 2,
+    "emit_ref_confidence": "NONE",
+    "pruning_lod_threshold": 2.302585,
+    "adaptive_pruning_initial_error_rate": 0.001,
+    "dont_use_soft_clipped_bases": false
+   }
+  },
+  {
+   "L": 9.4403,
+   "near": [
+    3,
+    "?",
+    82.87217237235079
+   ],
+   "diff": {
+    "region_fp_snp": 3.0,
+    "region_fp_indel": -4.0,
+    "titv_query_snp": 0.008862,
+    "hethom_query_snp": 0.017776,
+    "hethom_query_indel": -0.049958
+   },
+   "alts": 18,
+   "cfg": {
+    "active_probability_threshold": 0.023079008732899614,
+    "assembly_region_padding": 21,
+    "base_quality_score_threshold": 32,
+    "contamination_fraction_to_filter": 0.02428369540189497,
+    "heterozygosity": 0.00472463461388799,
+    "indel_heterozygosity": 3.652025965110094e-05,
+    "max_alternate_alleles": 4,
+    "max_assembly_region_size": 109,
+    "max_num_haplotypes_in_population": 94,
+    "min_assembly_region_size": 108,
+    "min_base_quality_score": 10,
+    "min_dangling_branch_length": 16,
+    "min_mapping_quality_score": 60,
+    "min_pruning": 2,
+    "pair_hmm_gap_continuation_penalty": 22,
+    "phred_scaled_global_read_mismapping_rate": 38,
+    "standard_min_confidence_threshold_for_calling": 80.05619926124882,
+    "pcr_indel_model": "AGGRESSIVE",
+    "recover_all_dangling_branches": false,
+    "sample_ploidy": 2,
+    "emit_ref_confidence": "NONE",
+    "pruning_lod_threshold": 2.302585,
+    "adaptive_pruning_initial_error_rate": 0.001,
+    "dont_use_soft_clipped_bases": false
+   }
+  }
+ ],
+ "field_matches": [],
+ "cap": {
+  "rs": 444.0,
+  "ri": 505.0,
+  "lambda": 0.1,
+  "target_core": 0.8689377607621174,
+  "rows_inside": 5322,
+  "best_inside": {
+   "core": 0.8651575603739483,
+   "score": 82.62801199747622,
+   "rs": 443.0,
+   "ri": 498.0,
+   "cfg": {
+    "active_probability_threshold": 0.023133562325119806,
+    "assembly_region_padding": 21,
+    "base_quality_score_threshold": 32,
+    "contamination_fraction_to_filter": 0.025877028024755746,
+    "heterozygosity": 0.004769666434163243,
+    "indel_heterozygosity": 7.510651718897578e-05,
+    "max_alternate_alleles": 4,
+    "max_assembly_region_size": 108,
+    "max_num_haplotypes_in_population": 92,
+    "min_assembly_region_size": 103,
+    "min_base_quality_score": 10,
+    "min_dangling_branch_length": 15,
+    "min_mapping_quality_score": 60,
+    "min_pruning": 2,
+    "pair_hmm_gap_continuation_penalty": 22,
+    "phred_scaled_global_read_mismapping_rate": 38,
+    "standard_min_confidence_threshold_for_calling": 80.05619926124882,
+    "pcr_indel_model": "AGGRESSIVE",
+    "recover_all_dangling_branches": false,
+    "sample_ploidy": 2,
+    "emit_ref_confidence": "NONE",
+    "pruning_lod_threshold": 2.302585,
+    "adaptive_pruning_initial_error_rate": 0.001,
+    "dont_use_soft_clipped_bases": false
+   },
+   "run": 9850,
+   "minute": 70.8
+  },
+  "reached": []
+ }
+}

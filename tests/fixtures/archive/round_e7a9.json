@@ -1,0 +1,17 @@
+{
+ "round_key": "round_e7a95976eeb18b5b",
+ "round_id": "2026-11-15T21:49",
+ "region": "chr10:77371001-88391000",
+ "chrom": "chr10",
+ "donor": "HG004",
+ "t_true": 383.0,
+ "n_hat": 383.0,
+ "ours": 82.78430932779544,
+ "winner": 82.87822668892993,
+ "rank": 25,
+ "our_sub": "4694a046-e135-4cb6-9067-d6bc5cb14518",
+ "winner_rs": 441.0,
+ "winner_ri": 502.0,
+ "winner_hk": "?",
+ "prepped_utc": "2026-11-16T00:33:31Z"
+}
