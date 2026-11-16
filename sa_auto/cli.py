@@ -38,6 +38,7 @@ def main(argv=None):
     s.add_argument('round_key')
     s = sp.add_parser('calibrate', help='submit a CALIBRATION experiment for revealed round(s) (live-only instrument)')
     s.add_argument('round_keys', nargs='+')
+    s.add_argument('--suffix', default='', help='a new experiment id for a round calibrated before (e.g. after a fix)')
     a = ap.parse_args(argv)
     C.ensure_dirs()
     st = Store()
@@ -72,7 +73,7 @@ def main(argv=None):
         from . import calibration as CAL
         ctl = Controller(st, gov, adapters={})
         for k in a.round_keys:
-            exp_id = f'XCAL_{k[6:14]}'
+            exp_id = f'XCAL_{k[6:14]}{a.suffix}'
             if st.get(exp_id):
                 print(exp_id, 'exists:', st.get(exp_id)['state'])
                 continue

@@ -31,6 +31,12 @@ SSH_OPTS = ['-i', SSH_KEY, '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', '-o
 PRIORITY_LOAD = 28.0                                      # the recovery agent's scans: above this, no new dispatch
 
 
+def proc_pattern(name):
+    """A pgrep -f pattern for a process named `name` that can NOT match the shell carrying the pgrep (the classic
+    self-match: the pattern text is in that shell's own command line). '[s]a_x' matches 'sa_x' but not '[s]a_x'."""
+    return f'[{name[0]}]{name[1:]}'
+
+
 def remote_name(exp_id):
     tail = re.sub(r'[^A-Za-z0-9]', '', exp_id)[-20:]
     return f'au_{tail}'
@@ -86,7 +92,8 @@ class CTestAdapter:
         e = next((x for x in self._registry() if x['name'] == nm), None)
         if e:
             return {'state': 'registered', 'pid': e['pid'], 'start_utc': e.get('start_utc')}
-        rc, out, _ = self._ssh(f'test -f {RD}/out/{nm}.txt && echo OUT; pgrep -f "{nm} " >/dev/null && echo PROC; true')
+        rc, out, _ = self._ssh(f'test -f {RD}/out/{nm}.txt && echo OUT; pgrep -f "{proc_pattern(nm)} " >/dev/null && '
+                               'echo PROC; true')
         if 'OUT' in out or 'PROC' in out:
             return {'state': 'unregistered', 'evidence': out.split()}
         return None
@@ -129,7 +136,8 @@ class CTestAdapter:
             rc, out, _ = self._ssh(f'ps -p {int(e["pid"])} -o args= 2>/dev/null')
             alive = rc == 0 and nm in out
         else:
-            rc, out, _ = self._ssh(f'pgrep -f "{nm} " >/dev/null && echo PROC; test -f {RD}/out/{nm}.txt && echo OUT; true')
+            rc, out, _ = self._ssh(f'pgrep -f "{proc_pattern(nm)} " >/dev/null && echo PROC; test -f {RD}/out/{nm}.txt && '
+                                   'echo OUT; true')
             if 'OUT' not in out and 'PROC' not in out:
                 return {'state': 'missing', 'use': {}, 'detail': 'no registry line, no process, no log'}
             alive = 'PROC' in out

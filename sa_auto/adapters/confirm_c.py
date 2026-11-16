@@ -16,7 +16,7 @@ from pathlib import Path
 
 from . import AdapterRefused, LaunchUncertain
 from .. import config as C
-from .ctest import HOST, PRIORITY_LOAD, RD, SSH_OPTS, CTestAdapter
+from .ctest import HOST, PRIORITY_LOAD, RD, SSH_OPTS, CTestAdapter, proc_pattern
 
 
 class ConfirmCAdapter:
@@ -66,7 +66,7 @@ class ConfirmCAdapter:
         e = self._entry(rid)
         if e:
             return {'state': 'registered', 'pid': e['pid']}
-        rc, out, _ = self._ssh(f'test -f {RD}/out/sa_{rid}.txt && echo OUT; pgrep -f "sa_search.py .* sa_{rid} " '
+        rc, out, _ = self._ssh(f'test -f {RD}/out/sa_{rid}.txt && echo OUT; pgrep -f "{proc_pattern("sa_" + rid)} " '
                                '>/dev/null && echo PROC; true')
         if 'OUT' in out or 'PROC' in out:
             return {'state': 'unregistered', 'evidence': out.split()}
@@ -136,7 +136,8 @@ class ConfirmCAdapter:
             rc, out, _ = self._ssh(f'ps -p {int(e["pid"])} -o args= 2>/dev/null')
             alive = rc == 0 and name in out
         else:
-            rc, out, _ = self._ssh(f'pgrep -f "{name} " >/dev/null && echo PROC; test -f {RD}/out/{name}.txt && echo OUT; true')
+            rc, out, _ = self._ssh(f'pgrep -f "{proc_pattern(name)} " >/dev/null && echo PROC; test -f {RD}/out/{name}.txt '
+                                   '&& echo OUT; true')
             if 'OUT' not in out and 'PROC' not in out:
                 return {'state': 'missing', 'use': {}, 'detail': 'no registry line, no process, no log'}
             alive = 'PROC' in out
