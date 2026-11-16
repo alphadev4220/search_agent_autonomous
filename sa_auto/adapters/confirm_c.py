@@ -257,3 +257,116 @@ class DiscoveryCAdapter(ConfirmCAdapter):
         with open(self.reg, 'a') as f:
             f.write(json.dumps(e) + '\n')
         return {'state': 'registered', 'pid': e['pid']}
+
+
+class ReplayPairCAdapter(ConfirmCAdapter):
+    """A REPLAY PAIR on C (replay.py): two arms of the harness on the round's live variant, started together and run
+    side by side for the same hours with half the in-flight share each, so both see the same C conditions. Arm names
+    sa_<rid>_base / sa_<rid>_with (runh_sa.sh accepts sa_* names); one registry line holds both pids. The stable remote
+    id is <rid>; reconciliation finds either arm's log or process."""
+    ARMS = ('base', 'with')
+
+    def identities(self, plan):
+        ids = super().identities(plan)
+        ids.update(adapter='replay_pair_c', arms=list(self.ARMS))
+        return ids
+
+    def lookup(self, rid):
+        e = self._entry(rid)
+        if e:
+            return {'state': 'registered', 'pids': e.get('pids')}
+        names = [f'sa_{rid}_{a}' for a in self.ARMS]
+        chk = '; '.join(f'test -f {RD}/out/{n}.txt && echo OUT; pgrep -f "{proc_pattern(n)} " >/dev/null && echo PROC'
+                        for n in names)
+        rc, out, _ = self._ssh(chk + '; true')
+        if 'OUT' in out or 'PROC' in out:
+            return {'state': 'unregistered', 'evidence': out.split()}
+        return None
+
+    def launch(self, rid, plan):
+        if plan.get('kind') != 'replay_pair' or plan.get('mode') != 'CONFIRMATION':
+            raise AdapterRefused('replay_pair_c runs replay_pair CONFIRMATION plans only')
+        prior = self.lookup(rid)
+        if prior:
+            return prior
+        cal = plan['calibration']
+        local_variant = Path(plan['local_variant'])
+        ddir = self.prep(plan, local_variant)
+        hours = float(plan['resources']['hours'])
+        per_arm = max(2, int(plan['resources'].get('inflight', 24)) // 2)
+        pids = {}
+        for arm in self.ARMS:
+            name = f'sa_{rid}_{arm}'
+            seeds = local_variant.parent / f'seeds_{name}.json'
+            seeds.write_text(json.dumps(plan['replay']['seeds'][arm]))
+            self._rsync(str(seeds), f'{HOST}:{ddir}/seeds_{name}.json')
+            env = {'INV_SKIP_SEEDS': '1', 'INV_OBJ': 'score', 'INV_SCORERS': '4', 'INV_EXTRA_SEEDS': f'seeds_{name}.json'}
+            envs = ' '.join(f'{k}={shlex.quote(v)}' for k, v in env.items())
+            cmd = (f'cd {RD} && {envs} TMO={int(hours * 3600 + 900)} bash h/runh_sa.sh {name} '
+                   f'{shlex.quote(cal["chrom"])} {ddir} {name} {hours} {per_arm}')
+            try:
+                rc, out, err = self._ssh(cmd, timeout=self.timeout_s)
+            except subprocess.TimeoutExpired as e:
+                raise LaunchUncertain(f'start of {arm} timed out: {e}') from e
+            m = re.search(r'started (\d+)', out)
+            if rc != 0 or not m:
+                for p in pids.values():                       # never leave one arm running alone
+                    self._ssh(f'kill -TERM {int(p)} 2>/dev/null; true')
+                raise AdapterRefused(f'the {arm} arm failed to start: {(out + err).strip()[:300]}')
+            pids[arm] = int(m.group(1))
+        e = {'remote_id': rid, 'names': {a: f'sa_{rid}_{a}' for a in self.ARMS}, 'pids': pids, 'pid': pids['base'],
+             'data_dir': ddir, 'start_utc': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
+             'exp_id': plan.get('exp_id'), 'per_arm_inflight': per_arm}
+        C.STATE.mkdir(parents=True, exist_ok=True)
+        with open(self.reg, 'a') as f:
+            f.write(json.dumps(e) + '\n')
+        return {'state': 'registered', 'pids': pids}
+
+    def status(self, rid):
+        e = self._entry(rid)
+        alive = []
+        for arm in self.ARMS:
+            name = f'sa_{rid}_{arm}'
+            if e and (e.get('pids') or {}).get(arm):
+                rc, out, _ = self._ssh(f'ps -p {int(e["pids"][arm])} -o args= 2>/dev/null')
+                if rc == 0 and name in out:
+                    alive.append(arm)
+            else:
+                rc, out, _ = self._ssh(f'pgrep -f "{proc_pattern(name)} " >/dev/null && echo PROC; true')
+                if 'PROC' in out:
+                    alive.append(arm)
+        if not e and not alive and self.lookup(rid) is None:
+            return {'state': 'missing', 'use': {}, 'detail': 'no registry line, no process, no log'}
+        start = time.mktime(time.strptime(e['start_utc'], '%Y-%m-%dT%H:%M:%SZ')) - time.timezone if e else None
+        use = {'elapsed_h': (time.time() - start) / 3600.0} if start else {}
+        if alive:
+            return {'state': 'running', 'use': use, 'detail': f'arms running: {alive}'}
+        rc, tail, _ = self._ssh('; '.join(f'tail -n 2 {RD}/out/sa_{rid}_{a}.txt 2>/dev/null' for a in self.ARMS) + '; true')
+        return {'state': 'finished', 'use': use, 'detail': (tail or '').strip()[-300:]}
+
+    def stop(self, rid):
+        if not rid.startswith('au_'):
+            raise AdapterRefused('stop() only ends this system\'s own runs')
+        e = self._entry(rid)
+        for arm, pid in ((e or {}).get('pids') or {}).items():
+            self._ssh(f'ps -p {int(pid)} -o args= | grep -q "sa_{rid}_{arm}" && kill -TERM {int(pid)}; true')
+
+    def fetch(self, rid, dest):
+        dest = Path(dest)
+        got = {}
+        for arm in self.ARMS:
+            name = f'sa_{rid}_{arm}'
+            d = dest / arm
+            d.mkdir(parents=True, exist_ok=True)
+            for remote, local in ((f'{HOST}:{RD}/out/{name}.txt', 'harness.txt'),
+                                  (f'{HOST}:{RD}/runs/{name}/runs.jsonl', 'runs.jsonl'),
+                                  (f'{HOST}:{RD}/runs/{name}/summary.json', 'summary.json')):
+                t = d / local
+                if not t.exists():
+                    try:
+                        self._rsync(remote, str(t) + '.part')
+                        Path(str(t) + '.part').rename(t)
+                    except AdapterRefused:
+                        continue
+                got[f'{arm}/{local}'] = str(t)
+        return got

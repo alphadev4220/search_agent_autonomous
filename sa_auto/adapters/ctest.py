@@ -81,7 +81,8 @@ for _ in range(K):
         if not n or p in own:
             continue
         try:
-            if b'/' + name + b'/' in open('/proc/%d/mountinfo' % p, 'rb').read():
+            mi = open('/proc/%d/mountinfo' % p, 'rb').read()
+            if b'/' + name + b'/' in mi or b'/' + name + b'_' in mi:     # a run, or one arm of a replay pair
                 own.add(p)
         except OSError:
             pass

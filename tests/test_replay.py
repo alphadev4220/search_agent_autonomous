@@ -1,0 +1,196 @@
+"""Replay pairs: arm seeds from a live round, rule versions, verdicts, the noise threshold, pair evidence and the
+controller path from plan to the agent's replay record."""
+import json
+from pathlib import Path
+
+import pytest
+
+from conftest import SCORER, fake_plan
+from sa_auto import replay as RP
+from sa_auto import scoring
+from sa_auto.adapters.fake import FakeAdapter
+from sa_auto.controller import Controller
+from sa_auto.review import Sessions
+
+
+# ---- a synthetic live round ----------------------------------------------------------------------------------------
+def _live_round(tmp_path, monkeypatch):
+    sm = tmp_path / 'smac3'
+    k = 'round_' + 'ab' * 8
+    d = sm / k
+    d.mkdir(parents=True)
+    rows = []
+    for i in range(30):                                   # the live search before the agent: scores rise with time
+        rows.append({'event': 'DONE', 'config_id': f'c{i:03d}', 'params': {'p': i}, 'score': 80.0 + i * 0.1,
+                     'failed': False, 'start_ts': 1000.0 + i, 'finish_ts': 1000.5 + i, 'ts': 1000.5 + i,
+                     'generator': 'smac3'})
+    rows.append({'event': 'DONE', 'config_id': 'c010', 'params': {'p': 10}, 'score': 81.0, 'failed': False,
+                 'start_ts': 1011.0, 'finish_ts': 1011.5, 'ts': 1011.5, 'generator': 'polish'})      # a repeat
+    rows.append({'event': 'DONE', 'config_id': 'bad', 'params': {'p': -1}, 'score': None, 'failed': True,
+                 'start_ts': 1012.0, 'finish_ts': 1012.5, 'ts': 1012.5, 'generator': 'smac3'})
+    for j in range(5):                                    # the rule's first proposal, taken at t 1100
+        rows.append({'event': 'DONE', 'config_id': f'a{j}', 'params': {'p': 100 + j}, 'score': 82.0 + j * 0.01,
+                     'failed': False, 'start_ts': 1100.0 + j, 'finish_ts': 1101.0 + j, 'ts': 1101.0 + j,
+                     'generator': 'agent', 'agent_rule': 'r7', 'agent_prop': 'p0002'})
+    for i in range(30, 40):                               # later live knowledge: must NOT reach either arm
+        rows.append({'event': 'DONE', 'config_id': f'c{i:03d}', 'params': {'p': i}, 'score': 90.0 + i * 0.1,
+                     'failed': False, 'start_ts': 1200.0 + i, 'finish_ts': 1200.5 + i, 'ts': 1200.5 + i,
+                     'generator': 'smac3'})
+    rows.append({'event': 'DONE', 'config_id': 'a9', 'params': {'p': 900}, 'score': 95.0, 'failed': False,
+                 'start_ts': 1300.0, 'finish_ts': 1301.0, 'ts': 1301.0, 'generator': 'agent', 'agent_rule': 'r7',
+                 'agent_prop': 'p0009'})                  # its LATER proposal: never used
+    (d / 'trials.jsonl').write_text('\n'.join(json.dumps(r) for r in rows) + '\n{"event": "DO')   # torn last line
+    (d / 'agent.jsonl').write_text('\n'.join(json.dumps(e) for e in (
+        {'event': 'taken', 'id': 'p0001', 'rule': 'r3'}, {'event': 'taken', 'id': 'p0002', 'rule': 'r7'},
+        {'event': 'taken', 'id': 'p0009', 'rule': 'r7'})) + '\n')
+    monkeypatch.setattr(RP, 'SMAC3', sm)
+    return k
+
+
+def test_arm_seeds_use_only_what_was_known(tmp_path, monkeypatch):
+    k = _live_round(tmp_path, monkeypatch)
+    assert RP.first_proposal(k, 'r7')[0] == 'p0002'
+    s = RP.arm_seeds(k, 'r7', 'p0002', base_k=10)
+    base_p = [x['params']['p'] for x in s['base']]
+    assert base_p == list(range(29, 19, -1))              # the top 10 finished before t0, best first, no repeats
+    assert all(p < 30 for p in base_p)                    # nothing from after the proposal was taken
+    added = [x['params']['p'] for x in s['with'][len(s['base']):]]
+    assert added == [100, 101, 102, 103, 104]             # the first proposal only (not p0009's 900)
+    assert s['meta']['champion_then'] == pytest.approx(82.9) and s['meta']['rule_n'] == 5
+    null = RP.arm_seeds(k, None, None, base_k=10)
+    assert null['with'] == null['base'] and null['meta']['t0'] == 1100.0
+
+
+def test_version_ts_counts_only_behaviour_edits():
+    r = {'created': '2026-11-10T00:00:00Z', 'history': [
+        {'ts': '2026-11-10T00:00:00Z', 'what': 'created'},
+        {'ts': '2026-11-11T00:00:00Z', 'what': 'edited move, why: tighter'},
+        {'ts': '2026-11-12T00:00:00Z', 'what': 'edited why: wording'},
+        {'ts': '2026-11-12T06:00:00Z', 'what': 'status proven (record: ...)'}]}
+    assert RP.version_ts(r) == '2026-11-11T00:00:00Z'
+    r['history'].append({'ts': '2026-11-13T00:00:00Z', 'what': 'edited generator (the move template is gone): v2'})
+    assert RP.version_ts(r) == '2026-11-13T00:00:00Z'
+
+
+def test_noise_threshold_and_verdicts():
+    recs = [{'null': True, 'gain': 0.01}]
+    assert RP.noise_threshold(recs) is None               # one null pair is not a noise estimate
+    recs.append({'null': True, 'gain': -0.03})
+    assert RP.noise_threshold(recs) == pytest.approx(0.045)
+    v = 'T1'
+    mk = lambda k, g, verdict, vt=v: {'rule': 'r7', 'rule_version_ts': vt, 'round_key': k, 'gain': g, 'verdict': verdict}
+    assert RP.rule_verdict([mk('k1', 0.1, 'closes')], 'r7', v)['state'] == 'pending'
+    assert RP.rule_verdict([mk('k1', 0.1, 'closes'), mk('k2', 0.2, 'closes')], 'r7', v)['state'] == 'proven'
+    assert RP.rule_verdict([mk('k1', 0.1, 'closes'), mk('k2', 0.2, 'closes'), mk('k3', -0.2, 'worse')],
+                           'r7', v)['state'] == 'failed'
+    assert RP.rule_verdict([mk('k1', 0.1, 'closes'), mk('k2', 0.0, 'no_effect')], 'r7', v)['state'] == 'failed'
+    # an older version's pairs never count for the current one
+    assert RP.rule_verdict([mk('k1', 0.1, 'closes', 'T0'), mk('k2', 0.2, 'closes', 'T0')], 'r7', v)['state'] == 'pending'
+
+
+# ---- pair evidence -------------------------------------------------------------------------------------------------
+LIVE_T, PUB_T = 400.0, 380.0
+
+
+class FakePair(FakeAdapter):
+    """Two arms from the same synthetic run; 'with' also holds one clearly better row (120 fewer region false calls
+    than our own row), scored at the live T, with its summary's max_score kept consistent."""
+
+    def fetch(self, rid, dest):
+        got = {}
+        for arm in ('base', 'with'):
+            files = super().fetch(rid, Path(dest) / arm)
+            if arm == 'with':
+                rp = Path(files['runs.jsonl'])
+                rows = [json.loads(x) for x in rp.read_text().splitlines() if x.strip()]
+                if not any(r.get('src') == 'better' for r in rows):
+                    o = rows[0]
+                    rfp = o['prof']['region_fp_snp'] + o['prof']['region_fp_indel'] - 120.0
+                    comp = scoring.components(o['cc'], rfp, self.t, path=self.scorer_path)
+                    rows.append(dict(o, src='better', i=len(rows) + 1, score=comp['score'], core=comp['core'],
+                                     prof={'region_fp_snp': rfp * 0.48, 'region_fp_indel': rfp * 0.52}))
+                    rp.write_text('\n'.join(json.dumps(r, sort_keys=True) for r in rows) + '\n')
+                    sp = Path(files['summary.json'])
+                    sm = json.loads(sp.read_text())
+                    sm['runs']['runs'] = len(rows)
+                    sm['max_score'] = max(r['score'] for r in rows if r.get('src') != 'ours' and r.get('score') is not None)
+                    sp.write_text(json.dumps(sm))
+            for n, p in files.items():
+                got[f'{arm}/{n}'] = p
+        return got
+
+
+def _pair_plan(tmp_path, rule='r7', thr=0.02):
+    return {'kind': 'replay_pair', 'round_key': 'round_' + 'ab' * 8, 'adapter': 'fake', 'mode': 'CONFIRMATION',
+            'role': 'replay', 'resources': {'hours': 0.5, 'evals': 1000, 'cpu_threads': 8, 'ram_gb': 16},
+            'calibration': {'live_T': LIVE_T, 'published_T': PUB_T, 'recovered_equals_published': True},
+            'replay': {'rule': rule, 'prop': 'p0002', 'version_ts': 'T1', 'threshold': thr, 'winner_score': 90.0,
+                       'seeds': {'base': [], 'with': []}, 'meta': {},
+                       'records_path': str(tmp_path / 'replays.jsonl')},
+            'criteria': ({'metric': 'pair_gain', 'accept_at_least': thr, 'reject_below': thr, 'min_scored': 5} if rule
+                         else {'metric': 'null_pair_measured', 'accept_at_least': 1.0, 'reject_below': 1.0,
+                               'min_scored': 5}),
+            'reject_conditions': ['x'], 'expected': {'pair_gain': [thr, None]}, 'targets': LIVE_T,
+            'author': 'replay-queue (code)', 'follow_ups_left': 0}
+
+
+def test_validate_pair_scores_live_choice_on_published_T(home, tmp_path):
+    fake = FakePair(home / 'remote', t=LIVE_T, scorer_path=SCORER)
+    files = fake.fetch('x', home / 'art')
+    plan = _pair_plan(tmp_path)
+    ev = RP.validate_pair(files, plan, scorer_path=SCORER)
+    for arm in ('base', 'with'):
+        rows = [json.loads(x) for x in open(files[f'{arm}/runs.jsonl']) if x.strip()]
+        ch = max((r for r in rows if r.get('src') != 'ours' and r.get('kind') == 'vcf'), key=lambda r: r['score'])
+        rfp = ch['prof']['region_fp_snp'] + ch['prof']['region_fp_indel']
+        pub = scoring.components(ch['cc'], rfp, PUB_T, path=SCORER)['score']
+        assert ev['arms'][arm]['published_score'] == pytest.approx(pub)       # chosen live, scored at published T
+        assert ev['arms'][arm]['gap_to_winner'] == pytest.approx(90.0 - pub)
+    assert ev['pair_gain'] == pytest.approx(ev['arms']['with']['published_score'] - ev['arms']['base']['published_score'])
+    assert ev['pair_gain'] > 0                                                # the shifted arm is better
+    bad = dict(plan, calibration=dict(plan['calibration'], recovered_equals_published=False))
+    with pytest.raises(Exception):
+        RP.validate_pair(files, bad, scorer_path=SCORER)
+
+
+def test_controller_books_pairs_on_the_replay_record(store, gov, home, tmp_path):
+    fake = FakePair(home / 'remote', t=LIVE_T, scorer_path=SCORER)
+    c = Controller(store, gov, {'fake': fake}, sessions=Sessions('rules'), scorer_path=SCORER,
+                   targets_of=lambda e: LIVE_T)
+    x = c.submit('pair r7', _pair_plan(tmp_path), mode='CONFIRMATION', exp_id='XRP_r7_test')
+    n = c.submit('null', _pair_plan(tmp_path, rule=None), mode='CONFIRMATION', exp_id='XNULL_test')
+    for _ in range(40):
+        c.tick()
+    # the rules backend is not the requested Opus model: a different condition, capped at CONFIRM
+    assert store.get(x)['state'] == 'CONFIRM' and store.get(n)['state'] == 'CONFIRM'
+    assert store.get(x)['rec']['next_action']['action'] == 'record_replay'
+    assert not store.get(x + '_confirm') and not store.get(x + '_cont')       # a pair never spawns follow-ups
+    recs = RP.read_records(tmp_path / 'replays.jsonl')
+    assert {r['exp'] for r in recs} == {x, n}
+    rr = next(r for r in recs if r['exp'] == x)
+    assert rr['verdict'] == 'not_accepted' and rr['rule'] == 'r7' and rr['rule_version_ts'] == 'T1'
+    assert RP.rule_verdict(recs + [dict(rr, round_key='k2')], 'r7', 'T1')['pairs'] == 0     # never counted
+    assert next(r for r in recs if r['exp'] == n)['null'] is True
+    assert RP.record(x, store.get(x)['rec']['plan'], store.get(x)['rec']['evidence'], 'ACCEPT',
+                     path=tmp_path / 'replays.jsonl') is False               # idempotent
+
+
+def test_replay_plan_validation():
+    from sa_auto.controller import validate_plan
+    p = fake_plan(kind='replay_pair', mode='CONFIRMATION')
+    assert 'replay_pair' in validate_plan(p)
+    p.update(calibration={'recovered_equals_published': False}, replay={'rule': 'r7'})
+    assert 'recovered key equals' in validate_plan(p)
+
+
+def test_record_counts_a_gain_only_when_accepted(tmp_path):
+    plan = _pair_plan(tmp_path)
+    ev = {'pair_gain': 0.05, 'arms': {'base': {'gap_to_winner': 0.3}, 'with': {'gap_to_winner': 0.25}}}
+    p = tmp_path / 'r.jsonl'
+    RP.record('e1', plan, ev, 'ACCEPT', path=p)
+    RP.record('e2', dict(plan, round_key='round_' + 'cd' * 8), ev, 'REJECT', path=p)          # the reviewer vetoed
+    RP.record('e3', dict(plan, round_key='round_' + 'ef' * 8), dict(ev, pair_gain=-0.05), 'REJECT', path=p)
+    v = {r['exp']: r['verdict'] for r in RP.read_records(p)}
+    assert v == {'e1': 'closes', 'e2': 'not_accepted', 'e3': 'worse'}
+    assert RP.rule_verdict(RP.read_records(p), 'r7', 'T1') == dict(RP.rule_verdict(RP.read_records(p), 'r7', 'T1'),
+                                                                     state='failed', pairs=2, closes=1, worse=1)

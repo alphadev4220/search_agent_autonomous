@@ -44,6 +44,11 @@ def validate_plan(plan):
         return 'plan.mode must be DISCOVERY, CONFIRMATION, REPLAY or CALIBRATION'
     if plan.get('mode') == 'CALIBRATION' and (plan.get('kind') != 'calibration' or not plan.get('calibration')):
         return 'a CALIBRATION plan needs kind calibration and its calibration block (calibration.build)'
+    if plan.get('kind') == 'replay_pair':
+        if plan.get('mode') != 'CONFIRMATION' or not plan.get('calibration') or not plan.get('replay'):
+            return 'a replay_pair plan is CONFIRMATION with its calibration (live variant) and replay blocks'
+        if not plan['calibration'].get('recovered_equals_published'):
+            return 'a replay pair needs a round whose recovered key equals the published key'
     return None
 
 
@@ -286,6 +291,9 @@ class Controller:
                 if rec['plan'].get('kind') == 'calibration':
                     from . import calibration as CAL
                     ev = CAL.validate(files, rec['plan'])
+                elif rec['plan'].get('kind') == 'replay_pair':
+                    from . import replay as RP
+                    ev = RP.validate_pair(files, rec['plan'], scorer_path=self.scorer_path)
                 else:
                     ev = EV.validate_c_result(files, self.targets_of(exp), scorer_path=self.scorer_path,
                                               mode=rec['plan'].get('mode', 'DISCOVERY'),
@@ -355,11 +363,18 @@ class Controller:
                                             'decision': dec, 'decision_reason': why, 'next_action': nxt,
                                             'sessions': sessions, 'model_condition': cond, 'waiting': None})
         self._crash('after_decision')
+        if plan.get('kind') == 'replay_pair':
+            from . import replay as RP
+            RP.record(exp['id'], plan, ev, dec, path=plan.get('replay', {}).get('records_path'))
         self._apply_next(exp['id'])
         return ok
 
     def _next_action(self, exp, dec):
         plan = exp['rec']['plan']
+        if plan.get('kind') == 'replay_pair':
+            # a pair is one measurement: its outcome goes to the agent's replay record; the next pair is chosen by
+            # the replay queue (replay.next_plan), never spawned from this one
+            return {'action': 'record_replay', 'why': f'{dec}: booked on the rule\'s replay record'}
         if plan.get('kind') == 'calibration':
             if dec == 'ACCEPT':
                 return {'action': 'record_calibration',
