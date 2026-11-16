@@ -29,6 +29,57 @@ SSH_KEY = '/mnt/work/minos/secrets/serverC.key'           # a path only; never r
 SSH_OPTS = ['-i', SSH_KEY, '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', '-o', 'StrictHostKeyChecking=no',
             '-o', 'UserKnownHostsFile=/dev/null', '-o', 'LogLevel=ERROR']
 PRIORITY_LOAD = 28.0                                      # the recovery agent's scans: above this, no new dispatch
+#: while OUR run is on C, the load average is mostly our own 24 configs in flight (38 seen on 11-16 23:17Z, which
+#: drained the c33b discovery after 1.8 min): the check then counts only runnable tasks OUTSIDE our run's process tree
+FOREIGN_RUNNABLE_LIMIT = 20.0
+#: runs on C (python3, stdlib only): mean runnable (R/D) tasks inside / outside the process trees whose cmdline holds
+#: argv[1], over 10 samples 0.2 s apart. The harness runs its engine and scorers in-process / forked, so they are its
+#: descendants; anything else (docker hap.py, the recovery agent's replays) counts as foreign.
+_FOREIGN_PY = r"""
+import os, sys, time
+name = sys.argv[1].encode()
+def snap():
+    pp, st = {}, {}
+    for d in os.listdir('/proc'):
+        if not d.isdigit():
+            continue
+        pid = int(d)
+        try:
+            pp[pid] = int(open('/proc/%d/stat' % pid).read().rsplit(')', 1)[1].split()[1])
+            n = 0
+            for t in os.listdir('/proc/%d/task' % pid):
+                try:
+                    if open('/proc/%d/task/%s/stat' % (pid, t)).read().rsplit(')', 1)[1].split()[0] in 'RD':
+                        n += 1
+                except OSError:
+                    pass
+            st[pid] = n
+        except (OSError, ValueError, IndexError):
+            pass
+    return pp, st
+own_n = for_n = 0.0
+K = 10
+for _ in range(K):
+    pp, st = snap()
+    own = set()
+    for pid in pp:
+        try:
+            if name in open('/proc/%d/cmdline' % pid, 'rb').read():
+                own.add(pid)
+        except OSError:
+            pass
+    grew = True
+    while grew:
+        grew = False
+        for pid, par in pp.items():
+            if par in own and pid not in own:
+                own.add(pid)
+                grew = True
+    own_n += sum(n for p, n in st.items() if p in own)
+    for_n += sum(n for p, n in st.items() if p not in own)
+    time.sleep(0.2)
+print('%.2f %.2f' % (own_n / K, for_n / K))
+"""
 
 
 def proc_pattern(name):
@@ -80,7 +131,18 @@ class CTestAdapter:
                 return True, f'the running agent\'s C test {e["name"]} is still running'
         return False, 'no other agent test running'
 
-    def priority_busy(self):
+    def priority_busy(self, own=None):
+        """Before dispatch (own None): C's 1-min load above PRIORITY_LOAD. While our run `own` (its full harness name,
+        sa_...) is on C: the runnable tasks OUTSIDE its process tree above FOREIGN_RUNNABLE_LIMIT -- our own load is
+        never priority work."""
+        if own:
+            rc, out, _ = self._ssh(f'python3 - {shlex.quote(own)} <<\'PYEOF\'\n{_FOREIGN_PY}\nPYEOF', timeout=60)
+            try:
+                mine, foreign = (float(x) for x in out.split()[-2:])
+            except ValueError:
+                return True, f'foreign-load check failed (rc {rc}): yielding to be safe'
+            return foreign > FOREIGN_RUNNABLE_LIMIT, (f'C runnable tasks: {foreign:.1f} foreign (limit '
+                                                      f'{FOREIGN_RUNNABLE_LIMIT:.0f}), {mine:.1f} our own run')
         rc, out, _ = self._ssh('cat /proc/loadavg')
         if rc != 0:
             return True, 'C unreachable'

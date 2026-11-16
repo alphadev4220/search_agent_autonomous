@@ -111,6 +111,7 @@ def validate_c_result(files, targets, scorer_path=None, mode='DISCOVERY', gate=N
                   'wall_s_all': round(sum(float(r.get('wall_s') or 0) for r in rows), 1),
                   'minutes': summary.get('minutes'), 'evaluations': len(rows)},
         'distinct_profiles': len({profile_hash(r) for r in ok}),
+        'harness_eval_errors': sum(1 for ln in log.splitlines() if ln.startswith('eval error')),
         'baseline': None, 'best': None, 'best_minus_baseline': None, 'components_best_vs_baseline': None,
     }
     if ours is not None:

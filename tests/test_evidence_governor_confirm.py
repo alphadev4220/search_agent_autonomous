@@ -57,7 +57,7 @@ class _Ad:
     def external_busy(self):
         return False, 'idle'
 
-    def priority_busy(self):
+    def priority_busy(self, own=None):
         return False, 'none'
 
 
@@ -111,6 +111,8 @@ def test_discovery_never_accept_and_reviewer_only_lowers():
     assert review.decide(plan, evc, {'recommendation': 'REJECT'})[0] == 'REJECT'          # the reviewer can veto
     bad = dict(evc, best_minus_baseline=-0.1)
     assert review.decide(plan, bad, {'recommendation': 'ACCEPT'})[0] == 'REJECT'          # but never raise
+    cut = dict(bad, ended_early='yielded: C runnable tasks: 30.0 foreign')
+    assert review.decide(plan, cut, {'recommendation': 'REJECT'})[0] == 'CONTINUE'        # a truncated search never REJECTs
 
 
 # ---- confirmation: live-only decisions -----------------------------------------------------------------------------

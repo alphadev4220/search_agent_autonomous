@@ -221,14 +221,20 @@ class Controller:
         st = ad.status(rid)
         if st['state'] == 'running':
             stop = self.gov.observe(exp, st.get('use') or {})
-            y, ywhy = self.gov.yield_requested(ad)
-            if y and rec['plan'].get('preemptible', True) and not rec.get('drained'):
+            # our own run's load is never priority work: the adapter discounts the run's own process tree
+            y, ywhy = self.gov.yield_requested(ad, own='sa_' + rid)
+            strikes = int(rec.get('yield_strikes') or 0) + 1 if y else 0
+            if strikes != int(rec.get('yield_strikes') or 0):
+                self.store.update_rec(exp['id'], {'yield_strikes': strikes, 'last_yield_check': ywhy})
+            if y and strikes >= C.YIELD_STRIKES and rec['plan'].get('preemptible', True) and not rec.get('drained'):
                 ad.stop(rid)
                 self.store.update_rec(exp['id'], {'drained': f'yielded: {ywhy}'})
             elif stop and not rec.get('stopped_for'):
                 ad.stop(rid)
                 self.store.update_rec(exp['id'], {'stopped_for': stop})
             return None
+        if rec.get('drained'):
+            return self._requeue_drained(exp, ad, rid, st)
         if st['state'] == 'missing':
             if ad.lookup(rid):
                 return None
@@ -238,6 +244,32 @@ class Controller:
         self._crash('after_completion_event')
         return self._to(exp, 'VALIDATING', f'run {st["state"]}', patch={'run_state': st['state'],
                                                                         'use_at_end': st.get('use')})
+
+    def _requeue_drained(self, exp, ad, rid, st):
+        """A run we stopped for priority work is TRUNCATED: its best-found numbers are a lower bound, so it is never
+        validated or judged. Its partial artifacts are kept (named by run), the reservation is released (charging the
+        hours held), and the same frozen plan goes back to WAIT_RESOURCE under a fresh remote name."""
+        rec = exp['rec']
+        n = int(rec.get('attempt') or 1)
+        dest = C.EXPERIMENTS / exp['id'] / 'attempts' / rid
+        try:
+            files = ad.fetch(rid, dest)
+            from .scoring import sha256_file
+            for name, path in sorted(files.items()):
+                self.store.add_artifact(exp['id'], f'{rid}/{name}', sha256_file(path), os.path.getsize(path), path)
+        except Exception as e:                                           # noqa: BLE001 -- partial artifacts are a record
+            files = {'fetch_error': f'{type(e).__name__}: {e}'}
+        hist = list(rec.get('drain_history') or []) + [{'remote_id': rid, 'why': rec['drained'], 'end_state': st['state'],
+                                                       'use': st.get('use'), 'artifacts': sorted(files)}]
+        self.gov.release(exp['id'], f'drained: {rec["drained"]}')
+        if n >= C.MAX_DRAINS:
+            return self._fail(exp, f'drained {n} times for priority work; last: {rec["drained"]}')
+        from .adapters.ctest import remote_name
+        nxt = f'{remote_name(exp["id"])}r{n + 1}'
+        return self._to(exp, 'WAIT_RESOURCE', f'{rid} drained ({rec["drained"]}); requeued as {nxt}',
+                        idem=f'{exp["id"]}:WAIT_RESOURCE:a{n + 1}',
+                        patch={'attempt': n + 1, 'remote_id': nxt, 'drained': None, 'drain_history': hist,
+                               'yield_strikes': 0, 'reservation': None, 'launched_at': None})
 
     # ---- VALIDATING -> REVIEWING: idempotent fetch, immutable artifacts, validated evidence ------------------------
     def _on_validating(self, exp):
@@ -402,8 +434,10 @@ class Controller:
 
     # ---- helpers --------------------------------------------------------------------------------------------------
     def _to(self, exp, to, why, idem=None, patch=None):
+        n = int((exp.get('rec') or {}).get('attempt') or 1)               # a requeued run repeats the forward states
         try:
-            done = self.store.transition(exp['id'], to, 'controller', why, idem=idem or f'{exp["id"]}:{to}',
+            done = self.store.transition(exp['id'], to, 'controller', why,
+                                         idem=idem or (f'{exp["id"]}:{to}' if n == 1 else f'{exp["id"]}:{to}:a{n}'),
                                          patch=patch)
         except IllegalTransition:
             return None

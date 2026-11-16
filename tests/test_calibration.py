@@ -86,7 +86,7 @@ class _CalAdapter:
     def external_busy(self):
         return False, ''
 
-    def priority_busy(self):
+    def priority_busy(self, own=None):
         return False, ''
 
     def lookup(self, rid):

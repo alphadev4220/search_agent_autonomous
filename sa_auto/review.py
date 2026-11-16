@@ -90,6 +90,10 @@ def decide(plan, evidence, verdict):
     the review's model condition (a fallback review never yields ACCEPT)."""
     crit, why = evaluate_criteria(plan, evidence)
     code = {'meets': 'ACCEPT', 'fails': 'REJECT', 'inconclusive': 'CONTINUE'}[crit]
+    truncated = str(evidence.get('ended_early') or '').startswith('yielded')
+    if code == 'REJECT' and truncated:
+        # a search cut short for priority work: its best-found value is a lower bound, so "not reached" is unproven
+        code, why = 'CONTINUE', f'{why}; but the run was drained ({evidence["ended_early"]}): a REJECT needs the full run'
     if evidence.get('mode') not in ('CONFIRMATION', 'CALIBRATION') and code == 'ACCEPT':
         code = 'CONFIRM'                                   # discovery / replay can only ask for confirmation
     rv = (verdict or {}).get('recommendation')
@@ -98,6 +102,8 @@ def decide(plan, evidence, verdict):
     final = code if ORDER[rv] >= ORDER[code] else rv       # the reviewer can lower, never raise
     if code == 'CONTINUE' and rv == 'CONFIRM':
         final = 'CONTINUE'
+    if truncated and final == 'REJECT':
+        final = 'CONTINUE'                                 # nor can the reviewer reject on a truncated search
     if evidence.get('mode') == 'CALIBRATION' and final in ('CONTINUE', 'CONFIRM'):
         final = 'REJECT' if code == 'REJECT' else final    # a calibration either reproduces or it does not
     note = ''

@@ -84,7 +84,7 @@ class FakeAdapter:
         return bool(self.faults.get('external_busy')), 'simulated other work' if self.faults.get('external_busy') \
             else 'idle'
 
-    def priority_busy(self):
+    def priority_busy(self, own=None):
         return bool(self.faults.get('priority_busy')), 'simulated priority work' if self.faults.get('priority_busy') \
             else 'none'
 

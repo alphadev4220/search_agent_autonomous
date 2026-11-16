@@ -36,7 +36,7 @@ class ReplayAdapter:
     def external_busy(self):
         return False, 'replay'
 
-    def priority_busy(self):
+    def priority_busy(self, own=None):
         return bool(self.faults.get('priority_busy')), 'simulated priority work' if self.faults.get('priority_busy') \
             else 'none'
 

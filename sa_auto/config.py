@@ -93,3 +93,8 @@ def load_budget_profile():
 def ensure_dirs():
     for d in (STATE, EXPERIMENTS, REPORTS, BUNDLES, APPROVALS, HANDOFFS, CONFIG):
         d.mkdir(parents=True, exist_ok=True)
+
+#: a run drained for priority work is requeued (same frozen plan, a fresh remote name) at most this many times
+MAX_DRAINS = 3
+#: consecutive monitoring ticks that must see priority work before our run is drained (one busy sample is noise)
+YIELD_STRIKES = 2

@@ -59,8 +59,8 @@ class ConfirmCAdapter:
     def external_busy(self):
         return self._ct.external_busy()
 
-    def priority_busy(self):
-        return self._ct.priority_busy()
+    def priority_busy(self, own=None):
+        return self._ct.priority_busy(own=own)
 
     def lookup(self, rid):
         e = self._entry(rid)

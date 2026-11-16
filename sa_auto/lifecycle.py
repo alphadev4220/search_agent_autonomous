@@ -21,7 +21,7 @@ _FWD = {
     'PLANNED': {'WAIT_RESOURCE'},
     'WAIT_RESOURCE': {'RESERVED'},
     'RESERVED': {'RUNNING'},
-    'RUNNING': {'VALIDATING'},
+    'RUNNING': {'VALIDATING', 'WAIT_RESOURCE'},   # WAIT_RESOURCE: drained for priority work -> requeued, same plan
     'VALIDATING': {'REVIEWING'},
     'REVIEWING': set(DECISIONS),
 }

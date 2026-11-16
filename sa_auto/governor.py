@@ -56,11 +56,12 @@ class Governor:
             return dict(self.profile['limits'])
         return dict(self.sim)
 
-    def yield_requested(self, adapter):
+    def yield_requested(self, adapter, own=None):
+        """own: the remote name of OUR run on the resource, when one is running -- the adapter then discounts its load."""
         if (C.ROOT / 'YIELD').exists():
             return True, f'{C.ROOT / "YIELD"} exists'
         try:
-            busy, why = adapter.priority_busy()
+            busy, why = adapter.priority_busy(own=own) if own else adapter.priority_busy()
         except Exception as e:                                          # noqa: BLE001
             return True, f'priority check failed ({type(e).__name__}): yielding to be safe'
         return bool(busy), why

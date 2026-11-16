@@ -185,13 +185,52 @@ def test_resource_pressure_no_dispatch_and_drain(store, gov, home):
     run(c, 5)
     assert store.get(x)['state'] == 'WAIT_RESOURCE' and 'yielding' in store.get(x)['rec']['waiting']
     fake.faults['priority_busy'] = False
-    fake.faults['running_polls'] = 2
+    fake.faults['running_polls'] = 4
     c.tick()
     assert store.get(x)['state'] == 'RUNNING'
     fake.faults['priority_busy'] = True                                # priority work arrives while we run
     c.tick()
+    assert fake.calls['stop'] == 0 and store.get(x)['rec']['yield_strikes'] == 1   # one busy sample is not enough
+    c.tick()
     assert fake.calls['stop'] == 1 and store.get(x)['rec']['drained'].startswith('yielded')
     fake.faults['priority_busy'] = False
+    c.tick()                                                           # the stopped run is requeued, never judged
+    r = store.get(x)
+    assert r['state'] in ('WAIT_RESOURCE', 'RESERVED', 'RUNNING')    # requeued (and relaunched in the same tick)
+    assert r['rec']['attempt'] == 2 and r['rec']['remote_id'].endswith('r2') and not r['rec'].get('evidence')
+    assert r['rec']['drain_history'][0]['why'].startswith('yielded')
+    assert [h['to_state'] for h in store.history(x)].count('WAIT_RESOURCE') == 2
+    run(c)
+    r = store.get(x)
+    assert r['state'] in ('CONFIRM', 'REJECT', 'CONTINUE') and fake.calls['launch'] == 2
+    assert 'ended_early' not in r['rec']['evidence']                   # the judged run is the full second one
+
+
+def test_drain_limit_fails(store, gov, home, monkeypatch):
+    from sa_auto import config as CF
+    monkeypatch.setattr(CF, 'MAX_DRAINS', 1)
+    fake = FakeAdapter(home / 'remote', faults={'running_polls': 50})
+    c = ctl(store, gov, fake)
+    x = c.submit('h', fake_plan())
+    run(c, 4)
+    assert store.get(x)['state'] == 'RUNNING'
+    fake.faults['priority_busy'] = True
+    run(c, 4)
+    r = store.get(x)
+    assert r['state'] == 'FAILED' and 'drained 1 times' in r['rec']['failure'] and not gov.holding()
+
+
+def test_strike_resets_when_priority_work_goes(store, gov, home):
+    fake = FakeAdapter(home / 'remote', faults={'running_polls': 6})
+    c = ctl(store, gov, fake)
+    x = c.submit('h', fake_plan())
+    run(c, 4)
+    assert store.get(x)['state'] == 'RUNNING'
+    fake.faults['priority_busy'] = True
+    c.tick()
+    fake.faults['priority_busy'] = False
+    c.tick()
+    assert fake.calls['stop'] == 0 and store.get(x)['rec']['yield_strikes'] == 0
 
 
 def test_monitoring_stops_over_reservation(store, gov, home):
