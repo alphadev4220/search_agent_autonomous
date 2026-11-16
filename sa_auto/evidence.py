@@ -44,7 +44,7 @@ def profile_hash(row):
     return hashlib.sha256(json.dumps(key, sort_keys=True).encode()).hexdigest()[:16]
 
 
-def validate_c_result(files, targets, scorer_path=None, mode='DISCOVERY', gate=None):
+def validate_c_result(files, targets, scorer_path=None, mode='DISCOVERY', gate=None, objective=None):
     """files: {name: path}. targets: the T the run scored at. Returns the evidence dict or raises."""
     missing = [n for n in REQUIRED if n not in files or not Path(files[n]).exists()]
     if missing:
@@ -121,6 +121,27 @@ def validate_c_result(files, targets, scorer_path=None, mode='DISCOVERY', gate=N
     if ours is not None and best is not None:
         out['best_minus_baseline'] = best['score'] - ours['score']
         out['components_best_vs_baseline'] = scoring.delta(comp_of(ours), comp_of(best))
+    if objective and objective.get('kind') == 'cap':
+        rs, ri = float(objective['rs']), float(objective['ri'])
+
+        def inside(r):
+            p = r.get('prof') or {}
+            return float(p.get('region_fp_snp', 1e18)) <= rs and float(p.get('region_fp_indel', 1e18)) <= ri
+        cap_rows = [r for r in search if inside(r) and r.get('core') is not None]
+        bc = max(cap_rows, key=lambda r: r['core']) if cap_rows else None
+        out['cap'] = {'rs': rs, 'ri': ri, 'rows_inside': len(cap_rows),
+                      'best_core_inside': bc['core'] if bc else None,
+                      'best_inside': ({'score': bc['score'], 'core': bc['core'], 'params': bc['params'],
+                                       'region_fp_snp': bc['prof'].get('region_fp_snp'),
+                                       'region_fp_indel': bc['prof'].get('region_fp_indel'), 'cc': bc.get('cc')}
+                                      if bc else None),
+                      'ours_core': ours.get('core') if ours else None,
+                      'ours_region_fp': ([ours['prof'].get('region_fp_snp'), ours['prof'].get('region_fp_indel')]
+                                         if ours else None),
+                      'target_core': objective.get('target_core')}
+        out['best_core_within_caps'] = bc['core'] if bc else None
+        if bc and objective.get('target_core') is not None:
+            out['best_core_minus_target'] = bc['core'] - float(objective['target_core'])
     return out
 
 

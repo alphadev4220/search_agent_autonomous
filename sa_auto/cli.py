@@ -39,6 +39,8 @@ def main(argv=None):
     s = sp.add_parser('calibrate', help='submit a CALIBRATION experiment for revealed round(s) (live-only instrument)')
     s.add_argument('round_keys', nargs='+')
     s.add_argument('--suffix', default='', help='a new experiment id for a round calibrated before (e.g. after a fix)')
+    s = sp.add_parser('request', help='the search agent files a C experiment request (validated, then queued)')
+    s.add_argument('file')
     a = ap.parse_args(argv)
     C.ensure_dirs()
     st = Store()
@@ -68,6 +70,21 @@ def main(argv=None):
                                      str(C.SA_HOME / 'log' / 'proposals.jsonl'), k,
                                      digest_path=str(C.SA_HOME / 'knowledge' / 'rounds' / f'{k}.json'),
                                      rules_path=str(C.SA_HOME / 'knowledge' / 'rules.json')), indent=1))
+    elif a.cmd == 'request':
+        from . import intake
+        req = json.loads(open(a.file).read())
+        plan, why = intake.validate_request(req, gov.profile)
+        if plan is None:
+            print('REFUSED:', why)
+            return 2
+        d = intake.inbox_dir()
+        tmp = d / f'.{req["request_id"]}.tmp'
+        tmp.write_text(json.dumps(req, indent=1))
+        import os as _os
+        _os.replace(tmp, d / f'{req["request_id"]}.json')
+        print(f'QUEUED {req["request_id"]}: {plan["objective"]} on {plan["round_key"]}, {plan["resources"]["hours"]} h, '
+              f'{plan["resources"]["inflight"]} in flight; it runs when C is free (one experiment at a time) and is '
+              'reviewed by an independent Opus session')
     elif a.cmd == 'calibrate':
         from .controller import Controller
         from . import calibration as CAL

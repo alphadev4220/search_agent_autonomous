@@ -175,3 +175,85 @@ class ConfirmCAdapter:
                     continue
             got[local] = str(t)
         return got
+
+
+class DiscoveryCAdapter(ConfirmCAdapter):
+    """DISCOVERY on C: the existing harness on the round's PUBLISHED data directory (data/sa_<hash8>, made by the agent's
+    own `sa_ctest.py prep`), with the plan's objective (score, or cap with region false-call caps), sub-space (bounds,
+    cats), random starts and seed configs -- the settings the agent's tool used to pass, under this loop's own run names,
+    registry and records. Published truth guides it: its results are never deployable evidence."""
+
+    def identities(self, plan):
+        ids = super().identities(plan)
+        ids.update(adapter='discovery_c', truth='PUBLISHED key (discovery only)')
+        return ids
+
+    def prep(self, plan, local_variant=None):
+        tag = 'sa_' + plan['round_key'][6:14]
+        rc, out, _ = self._ssh(f'test -f {RD}/data/{tag}/prep.json && test -d {RD}/data/{tag}/bam && echo OK; true')
+        if 'OK' not in out:
+            r = subprocess.run(['/mnt/work/venv/bin/python', str(C.SA_CTEST), 'prep', plan['round_key']],
+                               capture_output=True, text=True, timeout=1800)
+            if r.returncode != 0 or 'PREPPED' not in (r.stdout + r.stderr):
+                raise AdapterRefused(f'prep failed: {(r.stdout + r.stderr).strip()[-300:]}')
+        return f'{RD}/data/{tag}'
+
+    def env_for(self, plan, name):
+        ob = plan.get('objective_spec') or {'kind': 'score'}
+        inflight = int(plan['resources'].get('inflight', 24))
+        env = {'INV_SKIP_SEEDS': '1', 'INV_MULTI': '1', 'INV_SCORERS': str(max(4, min(12, inflight // 2)))}
+        if ob['kind'] == 'cap':
+            env.update(INV_OBJ='cap', INV_CAP_RS=str(float(ob['rs'])), INV_CAP_RI=str(float(ob['ri'])),
+                       INV_CAP_LAMBDA=str(float(ob.get('lambda', 0.1))))
+        else:
+            env['INV_OBJ'] = 'score'
+        if plan.get('random'):
+            env['INV_RANDOM_SEEDS'] = str(int(plan['random']))
+        if plan.get('bounds'):
+            env['INV_BOUNDS'] = json.dumps(plan['bounds'])
+        if plan.get('cats'):
+            env['INV_CATS'] = json.dumps(plan['cats'])
+        if plan.get('seeds'):
+            env['INV_EXTRA_SEEDS'] = f'seeds_{name}.json'
+        if plan.get('seeds_only'):
+            env['INV_SEEDS_ONLY'] = '1'
+        return env
+
+    def launch(self, rid, plan):
+        if (plan.get('mode') or '') != 'DISCOVERY':
+            raise AdapterRefused('discovery_c runs DISCOVERY plans only')
+        prior = self.lookup(rid)
+        if prior:
+            return prior
+        ddir = self.prep(plan)
+        name = f'sa_{rid}'
+        if plan.get('seeds'):
+            sp = C.EXPERIMENTS / plan['exp_id'] / f'seeds_{name}.json'
+            sp.parent.mkdir(parents=True, exist_ok=True)
+            sp.write_text(json.dumps([{'params': s['params'], 'src': str(s.get('src') or 'agent')[:40]}
+                                      for s in plan['seeds']]))
+            self._rsync(str(sp), f'{HOST}:{ddir}/seeds_{name}.json')
+        env = self.env_for(plan, name)
+        hours = float(plan['resources']['hours'])
+        inflight = int(plan['resources'].get('inflight', 24))
+        envs = ' '.join(f'{k}={shlex.quote(v)}' for k, v in env.items())
+        chrom = json.loads((C.CTESTS / 'data' / ('sa_' + plan['round_key'][6:14]) / 'round.json').read_text())['chrom'] \
+            if (C.CTESTS / 'data' / ('sa_' + plan['round_key'][6:14]) / 'round.json').exists() else plan['chrom']
+        cmd = (f'cd {RD} && {envs} TMO={int(hours * 3600 + 1500)} bash h/runh_sa.sh {name} {shlex.quote(chrom)} '
+               f'{ddir} {name} {hours} {inflight}')
+        try:
+            rc, out, err = self._ssh(cmd, timeout=self.timeout_s)
+        except subprocess.TimeoutExpired as e:
+            raise LaunchUncertain(f'start timed out: {e}') from e
+        m = re.search(r'started (\d+)', out)
+        if rc != 0 or not m:
+            again = self.lookup(rid)
+            if again:
+                return again
+            raise AdapterRefused(f'the start failed: {(out + err).strip()[:300]}')
+        e = {'remote_id': rid, 'name': name, 'pid': int(m.group(1)), 'data_dir': ddir, 'env': env,
+             'start_utc': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), 'exp_id': plan.get('exp_id')}
+        C.STATE.mkdir(parents=True, exist_ok=True)
+        with open(self.reg, 'a') as f:
+            f.write(json.dumps(e) + '\n')
+        return {'state': 'registered', 'pid': e['pid']}

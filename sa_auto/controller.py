@@ -56,7 +56,8 @@ class Controller:
             self.sessions.gov = governor                   # the model budget is the governor's
         self.owner = owner or f'{socket.gethostname()}:{os.getpid()}:{id(self)}'
         self.crash_points = set(crash_points or ())
-        self.targets_of = targets_of or (lambda exp: (exp['rec'].get('plan') or {}).get('targets'))
+        from .intake import targets_from_plan
+        self.targets_of = targets_of or targets_from_plan
         self.scorer_path = scorer_path
         self.clock = clock
         self.log = []
@@ -255,7 +256,8 @@ class Controller:
                     ev = CAL.validate(files, rec['plan'])
                 else:
                     ev = EV.validate_c_result(files, self.targets_of(exp), scorer_path=self.scorer_path,
-                                              mode=rec['plan'].get('mode', 'DISCOVERY'))
+                                              mode=rec['plan'].get('mode', 'DISCOVERY'),
+                                              objective=rec['plan'].get('objective_spec'))
             except EV.MissingArtifacts as e:
                 n = int(rec.get('fetch_attempts') or 0) + 1
                 self.store.update_rec(exp['id'], {'fetch_attempts': n, 'last_fetch_problem': str(e)})
