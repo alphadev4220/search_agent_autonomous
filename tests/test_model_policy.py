@@ -200,3 +200,27 @@ def test_review_in_the_planning_session_is_refused(store):
     _run(c)
     e = store.get(x)
     assert e['state'] == 'FAILED' and 'separate session' in e['rec']['failure']
+
+
+def test_auxiliary_models_are_not_a_fallback_and_the_final_message_is_the_answer(store, tmp_path):
+    """11-16 first real review: the CLI's auxiliary haiku call showed in modelUsage, and the reviewer (no write
+    permission) gave its verdict only as its final message."""
+    _activate()
+    log = tmp_path / 'review_session.jsonl'
+    verdict = {'recommendation': 'ACCEPT', 'reviewer': 'sa-auto-reviewer', 'why': 'reproduced'}
+    lines = [{'type': 'system', 'subtype': 'init', 'model': 'claude-opus-5-5'},
+             {'type': 'assistant', 'message': {'model': 'claude-opus-5-5'}},
+             {'type': 'result', 'is_error': False, 'total_cost_usd': 0.3, 'usage': {'input_tokens': 5, 'output_tokens': 7},
+              'result': 'Review done.\n```json\n' + json.dumps(verdict) + '\n```',
+              'modelUsage': {'claude-opus-5-5': {}, 'claude-haiku-5-5': {}}}]
+    log.write_text('\n'.join(json.dumps(x) for x in lines) + '\n')
+    got = review.parse_session_log(log)
+    assert got['actual_models'] == ['claude-opus-5-5'] and got['auxiliary_models'] == ['claude-haiku-5-5']
+    d = review.packet_dir('XR1')
+    (d / 'review_session.json').write_text(json.dumps({'kind': 'review', 'backend': 'claude', 'session_id': 's1',
+                                                       'requested_model': 'claude-opus-5-5', 'requested_effort': 'high',
+                                                       'log': str(log)}))
+    ses = review.Sessions('claude', governor=Governor(store))
+    a = ses.collect('review', 'XR1')
+    assert a['recommendation'] == 'ACCEPT' and 'final message' in a['_answer_source']
+    assert a['_session']['fallback'] is False and a['_session']['auxiliary_models'] == ['claude-haiku-5-5']

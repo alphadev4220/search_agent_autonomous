@@ -22,7 +22,8 @@ def _world(tmp_path):
     cfg = {'assembly_region_padding': 23, 'min_pruning': 2}
     (data / 'ours_cfg.json').write_text(json.dumps(cfg))
     (data / 'round.json').write_text(json.dumps({'our_sub': 'sub1', 'chrom': 'chr10', 't_true': 383.0, 'ours': 82.784,
-                                                'winner': 'x', 'winner_rs': 1, 'winner_ri': 2, 'rank': 25}))
+                                                'n_hat': 383.0, 'winner': 'x', 'winner_rs': 1, 'winner_ri': 2,
+                                                'rank': 25}))
     (data / 'meta.json').write_text('{}')
     (data / 'field.json').write_text('[]')
     truth = tmp_path / 'truth'
@@ -49,6 +50,8 @@ def test_build_takes_our_live_row_and_live_T(tmp_path):
     assert field[0]['m']['advanced_score'] == 84.98209672820416 and field[0]['m']['region_fp_snp'] == 476.0
     rj = json.loads((tmp_path / 'variant' / 'round.json').read_text())
     assert 'winner' not in rj and rj['t_true'] == pytest.approx(cal['live_T'])
+    assert 'ours' not in rj and rj['n_hat'] == pytest.approx(cal['live_T'])        # the 11-16 review's findings
+    assert 'ours' in rj['removed_post_reveal_keys']
 
 
 def _log(tmp_path, ok=True, score=84.98209672820416, prof=None):

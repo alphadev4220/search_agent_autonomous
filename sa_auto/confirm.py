@@ -23,6 +23,10 @@ from pathlib import Path
 from .scoring import sha256_file
 
 
+#: round.json keys a live variant may not carry (published or post-reveal): ours = our PUBLISHED score
+POST_REVEAL_KEYS = ('winner', 'winner_hk', 'winner_rs', 'winner_ri', 'rank', 'ours')
+
+
 def freeze_method(method):
     """The method's identity: its generator content hash, its parameters, its selection rule. Frozen before any test."""
     blob = json.dumps(method, sort_keys=True).encode()
@@ -53,9 +57,14 @@ def build_live_variant(src_data, recovered_dir, live_T, our_sub, our_live_metric
             raise FileNotFoundError(f'recovered key file missing: {s}')
         shutil.copyfile(s, dest / 'pub' / f)
     rj = json.loads((src_data / 'round.json').read_text())
-    for k in ('winner', 'winner_hk', 'winner_rs', 'winner_ri', 'rank'):
-        rj.pop(k, None)                                    # post-reveal facts: removed
+    removed = [k for k in POST_REVEAL_KEYS if k in rj]
+    for k in POST_REVEAL_KEYS:
+        rj.pop(k, None)                                    # post-reveal facts: removed (the harness reads none of them)
     rj['t_true'] = float(live_T)
+    # the engine ALSO prices a 'local' score at n_hat (eng.py): in a live variant it is the live T too, never the
+    # published count (the independent review of the first calibration caught n_hat = the published T)
+    rj['n_hat'] = float(live_T)
+    rj['removed_post_reveal_keys'] = removed
     rj['t_source'] = 'LIVE estimate (region_fp_total / fp_per_target of our submitted config)'
     rj['our_sub'] = our_sub
     (dest / 'round.json').write_text(json.dumps(rj, indent=1, sort_keys=True))
@@ -75,9 +84,10 @@ def check_no_leak(variant_dir, published_dir=None):
     """Raises AssertionError when the live variant carries anything post-reveal."""
     v = Path(variant_dir)
     rj = json.loads((v / 'round.json').read_text())
-    for k in ('winner', 'winner_hk', 'winner_rs', 'winner_ri', 'rank'):
+    for k in POST_REVEAL_KEYS:
         assert k not in rj, f'round.json still has the post-reveal key {k}'
     assert 'LIVE' in str(rj.get('t_source')), 't_true is not marked as the live estimate'
+    assert 'n_hat' not in rj or float(rj['n_hat']) == float(rj['t_true']), 'n_hat is not the live T'
     field = json.loads((v / 'field.json').read_text())
     assert len(field) == 1 and field[0]['hk'] == 'ours-live', 'field.json must hold only our live row'
     man = json.loads((v / 'variant_manifest.json').read_text())

@@ -88,6 +88,11 @@ def validate(files, plan):
     live = cal.get('live_profile') or {}
     diffs = {k: (prof.get(k), live.get(k)) for k in PROF if prof and live.get(k) is not None and prof.get(k) != live.get(k)}
     pub = cal.get('published_score')
+    eng_s = wall_s = None
+    if 'runs.jsonl' in files and Path(files['runs.jsonl']).exists():
+        rows = [json.loads(x) for x in open(files['runs.jsonl']) if x.strip()]
+        eng_s = sum(float(r.get('engine_s') or 0) for r in rows)
+        wall_s = sum(float(r.get('wall_s') or 0) for r in rows)
     return {
         'mode': 'CALIBRATION', 'deployable': False,
         'label': 'calibration of the live-only confirmation instrument (no gain is claimed)',
@@ -97,6 +102,6 @@ def validate(files, plan):
         'live_T': cal.get('live_T'), 'published_T': cal.get('published_T'), 'published_score': pub,
         'live_minus_published': (ref - pub) if pub is not None else None,
         'scored': 1, 'rows': 1, 'failed': 0,
-        'costs': {'evaluations': 1, 'engine_s_scored': None, 'engine_s_failed': 0.0, 'minutes': None},
+        'costs': {'evaluations': 1, 'engine_s_scored': eng_s, 'engine_s_failed': 0.0, 'wall_s_all': wall_s},
         'baseline': {'score': ref}, 'best': {'score': hs}, 'best_minus_baseline': hs - ref,
     }

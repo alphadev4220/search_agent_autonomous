@@ -114,8 +114,9 @@ def decide(plan, evidence, verdict):
 def parse_session_log(path):
     """What a headless session's stream log says actually happened: the models that answered (init + every assistant
     message + the result's modelUsage), cost, tokens, error, whether it ended."""
-    out = {'actual_models': [], 'init_model': None, 'cost_usd': None, 'tokens': 0, 'is_error': None, 'ended': False}
-    models = set()
+    out = {'actual_models': [], 'auxiliary_models': [], 'init_model': None, 'cost_usd': None, 'tokens': 0,
+           'is_error': None, 'ended': False, 'result_text': None}
+    models, usage_models = set(), set()
     p = Path(path)
     if not p.exists():
         return out
@@ -141,10 +142,39 @@ def parse_session_log(path):
             out['cost_usd'] = d.get('total_cost_usd')
             u = d.get('usage') or {}
             out['tokens'] = int(u.get('input_tokens') or 0) + int(u.get('output_tokens') or 0)
+            out['result_text'] = d.get('result')
             for m in (d.get('modelUsage') or {}):
-                models.add(m)
+                usage_models.add(m)
+    # the session's OWN model = the init model and every assistant message; modelUsage also lists the CLI's auxiliary
+    # calls (e.g. a small model naming the session) -- recorded apart, they do not make the session a fallback
     out['actual_models'] = sorted(models)
+    out['auxiliary_models'] = sorted(usage_models - models)
     return out
+
+
+def extract_json(text):
+    """The last JSON object in a session's final message (a ```json fence or a bare {...}), or None."""
+    if not text:
+        return None
+    import re as _re
+    for m in reversed(list(_re.finditer(r'```(?:json)?\s*(\{.*?\})\s*```', text, _re.S))):
+        try:
+            return json.loads(m.group(1))
+        except json.JSONDecodeError:
+            pass
+    end = text.rfind('}')
+    while end != -1:
+        depth, i = 0, end
+        while i >= 0:
+            depth += {'}': 1, '{': -1}.get(text[i], 0)
+            if depth == 0:
+                try:
+                    return json.loads(text[i:end + 1])
+                except json.JSONDecodeError:
+                    break
+            i -= 1
+        end = text.rfind('}', 0, end)
+    return None
 
 
 class Sessions:
@@ -220,8 +250,9 @@ class Sessions:
         if rec.get('backend') == 'rules':
             return rec
         got = parse_session_log(rec['log'])
-        rec.update(actual_models=got['actual_models'], init_model=got['init_model'], cost_usd=got['cost_usd'],
-                   tokens=got['tokens'], is_error=got['is_error'], ended=got['ended'])
+        rec.update(actual_models=got['actual_models'], auxiliary_models=got['auxiliary_models'],
+                   init_model=got['init_model'], cost_usd=got['cost_usd'], tokens=got['tokens'],
+                   is_error=got['is_error'], ended=got['ended'])
         rec['fallback'] = (not got['actual_models']) or any(m != rec['requested_model'] for m in got['actual_models'])
         rec['effort_reported'] = None                      # the stream does not report the effort; requested is recorded
         if got['ended'] and self.gov is not None:
@@ -232,6 +263,15 @@ class Sessions:
         """The answer with its session record under '_session', or None while there is none."""
         d = packet_dir(exp_id)
         ans = d / ANSWER[kind]
+        if not ans.exists() and self.backend == 'claude' and (d / f'{kind}_session.json').exists():
+            # a reviewer / reasoner has no write permission: its answer is the JSON of its FINAL MESSAGE, which code
+            # copies into the answer file, saying so
+            rec = json.loads((d / f'{kind}_session.json').read_text())
+            got = parse_session_log(rec['log'])
+            obj = extract_json(got.get('result_text')) if got['ended'] and not got['is_error'] else None
+            if isinstance(obj, dict):
+                obj['_answer_source'] = 'the session\'s final message (copied by code; the session wrote no file)'
+                write_json_atomic(ans, obj)
         if not ans.exists():
             return None
         try:

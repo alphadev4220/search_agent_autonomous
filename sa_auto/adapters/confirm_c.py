@@ -76,7 +76,10 @@ class ConfirmCAdapter:
         """Copy the live variant to C as a new directory; share bam/ and prep.json with the published directory."""
         cal = plan['calibration']
         tag = cal['tag']
-        lt = self.live_tag(tag)
+        # the variant's own content names it on C: a changed variant never reuses an older directory
+        import hashlib
+        msha = hashlib.sha256(Path(local_variant, 'variant_manifest.json').read_bytes()).hexdigest()[:8]
+        lt = f'{self.live_tag(tag)}_{msha}'
         rc, out, _ = self._ssh(f'test -f {RD}/data/{tag}/prep.json && test -d {RD}/data/{tag}/bam && echo OK; '
                                f'test -e {RD}/data/{lt} && echo EXISTS; true')
         if 'OK' not in out:
