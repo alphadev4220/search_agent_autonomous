@@ -1,0 +1,395 @@
+{
+ "artifacts": [
+  {
+   "bytes": 26095,
+   "exp_id": "X_demo_hetcut_e7a9",
+   "name": "harness.txt",
+   "path": "/mnt/work/sa_auto_test/demo_home/experiments/X_demo_hetcut_e7a9/artifacts/harness.txt",
+   "sha256": "87d681b8120fb6b201b93f1e2e0fdff4f7dab85c1b03d2c7bcc21d038ffd26e1",
+   "ts": 1794813717.6625035
+  },
+  {
+   "bytes": 20225739,
+   "exp_id": "X_demo_hetcut_e7a9",
+   "name": "runs.jsonl",
+   "path": "/mnt/work/sa_auto_test/demo_home/experiments/X_demo_hetcut_e7a9/artifacts/runs.jsonl",
+   "sha256": "a398aa198b65b306aaa3d6d2498e7ab304d7441af6e8f9cc7a45ec8a0d95330c",
+   "ts": 1794813717.710139
+  },
+  {
+   "bytes": 38271,
+   "exp_id": "X_demo_hetcut_e7a9",
+   "name": "summary.json",
+   "path": "/mnt/work/sa_auto_test/demo_home/experiments/X_demo_hetcut_e7a9/artifacts/summary.json",
+   "sha256": "28d00fd196ee6c44862d22a6f3735864a715e7861b651a6b8aed90b9f580bc48",
+   "ts": 1794813717.7255297
+  }
+ ],
+ "events": [
+  {
+   "idem": "au_Xdemohetcute7a9:finished",
+   "kind": "completed",
+   "processed": 1794813717.5341241
+  }
+ ],
+ "experiment": {
+  "created": 1794813717.2628775,
+  "family_id": null,
+  "hypothesis": "hets-only SNP cut at the winner's false calls? (the agent's archived C test, replayed)",
+  "id": "X_demo_hetcut_e7a9",
+  "kind": "offline",
+  "mode": "REPLAY",
+  "parent_exp": null,
+  "rec": {
+   "decision": "REJECT",
+   "decision_reason": "criteria: best_minus_baseline -0.0859 < 0.0; code REJECT; reviewer REJECT -> REJECT",
+   "evidence": {
+    "artifacts": {
+     "harness.txt": "87d681b8120fb6b201b93f1e2e0fdff4f7dab85c1b03d2c7bcc21d038ffd26e1",
+     "runs.jsonl": "a398aa198b65b306aaa3d6d2498e7ab304d7441af6e8f9cc7a45ec8a0d95330c",
+     "summary.json": "28d00fd196ee6c44862d22a6f3735864a715e7861b651a6b8aed90b9f580bc48"
+    },
+    "baseline": {
+     "config_hash": "073ac7a89fd34a40",
+     "score": 82.78430932779544
+    },
+    "best": {
+     "config_hash": "e1c09c6a1743c1f4",
+     "params": {
+      "active_probability_threshold": 0.02295370598329788,
+      "adaptive_pruning_initial_error_rate": 0.001,
+      "assembly_region_padding": 21,
+      "base_quality_score_threshold": 32,
+      "contamination_fraction_to_filter": 0.02946193165621354,
+      "dont_use_soft_clipped_bases": false,
+      "emit_ref_confidence": "NONE",
+      "heterozygosity": 0.0051972641670841625,
+      "indel_heterozygosity": 7.131789836537137e-05,
+      "max_alternate_alleles": 2,
+      "max_assembly_region_size": 108,
+      "max_num_haplotypes_in_population": 93,
+      "min_assembly_region_size": 108,
+      "min_base_quality_score": 10,
+      "min_dangling_branch_length": 19,
+      "min_mapping_quality_score": 60,
+      "min_pruning": 2,
+      "pair_hmm_gap_continuation_penalty": 21,
+      "pcr_indel_model": "AGGRESSIVE",
+      "phred_scaled_global_read_mismapping_rate": 45,
+      "pruning_lod_threshold": 2.302585,
+      "recover_all_dangling_branches": false,
+      "sample_ploidy": 2,
+      "standard_min_confidence_threshold_for_calling": 79.83832785102123
+     },
+     "parent": [
+      313.0,
+      16.0,
+      0.0,
+      52.0,
+      1.0,
+      0.0,
+      442.0,
+      496.0,
+      2.151160631,
+      1.822824821,
+      1.745047373,
+      82.611909881
+     ],
+     "profile_hash": "642238d10f2d2e94",
+     "score": 82.69844085836314,
+     "src": "mutate"
+    },
+    "best_minus_baseline": -0.08586846943229887,
+    "components_best_vs_baseline": {
+     "classes": {
+      "indel_1bp": {
+       "f1": -0.0013832506212156925,
+       "fn": 4,
+       "fp": 0,
+       "points": -0.038731017394042055,
+       "tp": -4
+      },
+      "indel_2_3bp": {
+       "f1": 0.0005792811066644976,
+       "fn": 0,
+       "fp": -1,
+       "points": 0.0064879483946427285,
+       "tp": 0
+      },
+      "indel_4_7bp": {
+       "f1": -0.005606472266579732,
+       "fn": 7,
+       "fp": -2,
+       "points": -0.03924530586605801,
+       "tp": -7
+      },
+      "indel_8bp": {
+       "f1": -0.012278579015145952,
+       "fn": 6,
+       "fp": -2,
+       "points": -0.12033007434843057,
+       "tp": -6
+      },
+      "snp_het": {
+       "f1": -0.0011742516894502897,
+       "fn": 36,
+       "fp": -12,
+       "points": -0.014795571287072207,
+       "tp": -36
+      },
+      "snp_hom": {
+       "f1": -0.000340146675251507,
+       "fn": 4,
+       "fp": 0,
+       "points": -0.0004762053453521986,
+       "tp": -4
+      }
+     },
+     "core": -0.002958431797804306,
+     "fp_per_target": -0.044386422976501194,
+     "germline": 0.004040725213800056,
+     "region_fp": -17.0,
+     "score": -0.08586846943229887
+    },
+    "costs": {
+     "engine_s_failed": 453.6,
+     "engine_s_scored": 104683.4,
+     "evaluations": 12633,
+     "minutes": 90.0,
+     "wall_s_all": 129297.5
+    },
+    "deployable": false,
+    "distinct_profiles": 9275,
+    "failed": 381,
+    "failure_reasons": [
+     [
+      "gatk_failure",
+      381
+     ]
+    ],
+    "gated": 22,
+    "identities": {
+     "adapter": "replay",
+     "archive": "src/tests/fixtures/archive/sa_hetcut_e7a9",
+     "engine": "GATK 4.5.0.0 (archived C harness run)",
+     "harness_run": "sa_hetcut_e7a9",
+     "log_bytes": 26095,
+     "round_key": "round_e7a95976eeb18b5b",
+     "scorer_sha256": "73d7581050ebd259de315f31f229e20160c87f367c6f0cead68102c49784e280"
+    },
+    "label": "an archived run served again: its own identities, no new execution",
+    "mode": "REPLAY",
+    "rows": 12633,
+    "scored": 12252,
+    "scorer_sha256": "73d7581050ebd259de315f31f229e20160c87f367c6f0cead68102c49784e280",
+    "targets": 383.0
+   },
+   "expected": {
+    "best_minus_baseline": [
+     -0.05,
+     0.1
+    ],
+    "note": "the agent's question: a hets-only SNP cut at the winner's false calls"
+   },
+   "hypothesis": "hets-only SNP cut at the winner's false calls? (the agent's archived C test, replayed)",
+   "id": "X_demo_hetcut_e7a9",
+   "identities": {
+    "adapter": "replay",
+    "archive": "src/tests/fixtures/archive/sa_hetcut_e7a9",
+    "engine": "GATK 4.5.0.0 (archived C harness run)",
+    "harness_run": "sa_hetcut_e7a9",
+    "log_bytes": 26095,
+    "round_key": "round_e7a95976eeb18b5b",
+    "scorer_sha256": "73d7581050ebd259de315f31f229e20160c87f367c6f0cead68102c49784e280"
+   },
+   "kind": "offline",
+   "launch_attempts": 1,
+   "launched_at": 1794813717.4660423,
+   "limits": {
+    "cpu_threads": 24,
+    "evals": 20000,
+    "hours": 1.5,
+    "inflight": 24,
+    "ram_gb": 48
+   },
+   "mode": "REPLAY",
+   "next_action": {
+    "action": "stop",
+    "why": "rejected by the predeclared criteria or the reviewer"
+   },
+   "parent_exp": null,
+   "plan": {
+    "adapter": "replay",
+    "archived_env": {
+     "INV_CAP_RI": "505.0",
+     "INV_CAP_RS": "444.0",
+     "INV_OBJ": "cap",
+     "random": 100,
+     "seeds": 300
+    },
+    "author": "search-agent (archived plan, sa_hetcut_e7a9)",
+    "criteria": {
+     "accept_at_least": 0.02,
+     "metric": "best_minus_baseline",
+     "min_scored": 100,
+     "reject_below": 0.0
+    },
+    "expected": {
+     "best_minus_baseline": [
+      -0.05,
+      0.1
+     ],
+     "note": "the agent's question: a hets-only SNP cut at the winner's false calls"
+    },
+    "follow_ups_left": 1,
+    "input_sha": null,
+    "mode": "REPLAY",
+    "reject_conditions": [
+     "best search config below our submission (best_minus_baseline < 0)",
+     "INSTRUMENT check fails",
+     "any row score not reproduced by the loaded scorer"
+    ],
+    "resources": {
+     "cpu_threads": 24,
+     "evals": 20000,
+     "hours": 1.5,
+     "inflight": 24,
+     "ram_gb": 48
+    },
+    "role": "refinement",
+    "round_key": "round_e7a95976eeb18b5b",
+    "rule_id": null,
+    "targets": 383.0
+   },
+   "plan_frozen": true,
+   "plan_hash": "190a41f749b5f0b43b63eef6c006268f07b6b69e5a30c5eb65036fc9a27469b9",
+   "reject_conditions": [
+    "best search config below our submission (best_minus_baseline < 0)",
+    "INSTRUMENT check fails",
+    "any row score not reproduced by the loaded scorer"
+   ],
+   "remote_id": "au_Xdemohetcute7a9",
+   "reservation": "R20261116T072157_64d254",
+   "review": {
+    "checks": {
+     "attribution": "joint",
+     "baseline_reproduced": true,
+     "failures_counted": true,
+     "fair_budget": true,
+     "leakage_free": true
+    },
+    "criteria": "fails",
+    "notes": "parameter changes are JOINT (several axes moved together): an association, not an isolated effect",
+    "recommendation": "REJECT",
+    "reviewer": "rules-reviewer-v1",
+    "why": "best_minus_baseline -0.0859 < 0.0"
+   },
+   "role": "refinement",
+   "run_state": "finished",
+   "use_at_end": {
+    "elapsed_h": 3.548555903964572e-05,
+    "evals": 12633
+   },
+   "waiting": null
+  },
+  "resume_to": null,
+  "role": "refinement",
+  "state": "REJECT",
+  "updated": 1794813725.7466795,
+  "version": 11
+ },
+ "follow_up": null,
+ "history": [
+  {
+   "actor": "controller",
+   "frm": null,
+   "reason": "created",
+   "to_state": "PLANNED",
+   "ts": 1794813717.2628775
+  },
+  {
+   "actor": "controller",
+   "frm": "PLANNED",
+   "reason": "plan frozen",
+   "to_state": "WAIT_RESOURCE",
+   "ts": 1794813717.3401213
+  },
+  {
+   "actor": "controller",
+   "frm": "WAIT_RESOURCE",
+   "reason": "reserved {'cpu_threads': 24, 'evals': 20000, 'hours': 1.5, 'inflight': 24, 'ram_gb': 48} on replay",
+   "to_state": "RESERVED",
+   "ts": 1794813717.3697248
+  },
+  {
+   "actor": "controller",
+   "frm": "RESERVED",
+   "reason": "reconciled: au_Xdemohetcute7a9 exists (running)",
+   "to_state": "RUNNING",
+   "ts": 1794813717.466143
+  },
+  {
+   "actor": "controller",
+   "frm": "RUNNING",
+   "reason": "run finished",
+   "to_state": "VALIDATING",
+   "ts": 1794813717.5866458
+  },
+  {
+   "actor": "controller",
+   "frm": "VALIDATING",
+   "reason": "evidence validated",
+   "to_state": "REVIEWING",
+   "ts": 1794813725.708329
+  },
+  {
+   "actor": "controller",
+   "frm": "REVIEWING",
+   "reason": "criteria: best_minus_baseline -0.0859 < 0.0; code REJECT; reviewer REJECT -> REJECT",
+   "to_state": "REJECT",
+   "ts": 1794813725.7466795
+  }
+ ],
+ "ledger": [
+  {
+   "amount": 104683.4,
+   "note": "",
+   "resource": "engine_s_scored"
+  },
+  {
+   "amount": 453.6,
+   "note": "",
+   "resource": "engine_s_failed"
+  },
+  {
+   "amount": 129297.5,
+   "note": "",
+   "resource": "wall_s_all"
+  },
+  {
+   "amount": 12633.0,
+   "note": "",
+   "resource": "evaluations"
+  },
+  {
+   "amount": 0.002310349941253662,
+   "note": "reservation R20261116T072157_64d254 released: run ended, evidence validated",
+   "resource": "alloc_hours"
+  }
+ ],
+ "replay_launch_records": [
+  "au_Xdemohetcute7a9.json"
+ ],
+ "reservations": [
+  {
+   "amounts": "{\"cpu_threads\": 24, \"evals\": 20000, \"hours\": 1.5, \"inflight\": 24, \"ram_gb\": 48}",
+   "created": 1794813717.3575816,
+   "exp_id": "X_demo_hetcut_e7a9",
+   "id": "R20261116T072157_64d254",
+   "pool": "replay",
+   "reason": "run ended, evidence validated",
+   "released": 1794813725.6748722,
+   "state": "RELEASED"
+  }
+ ]
+}

@@ -1,0 +1,29 @@
+submitted X_demo_hetcut_e7a9 in PLANNED
+controller-1: KILLED at after_remote_id (state PLANNED -> RESERVED); a new instance takes over
+controller-2: KILLED at after_completion_event (state RESERVED -> RUNNING); a new instance takes over
+  duplicate completion event injected: recorded again = False
+controller-3: KILLED at after_fetch (state RUNNING -> VALIDATING); a new instance takes over
+controller-4: KILLED at after_evidence (state VALIDATING -> VALIDATING); a new instance takes over
+controller-5: KILLED at after_release (state VALIDATING -> VALIDATING); a new instance takes over
+controller-6: KILLED at before_decision (state VALIDATING -> REVIEWING); a new instance takes over
+controller-7: KILLED at after_decision (state REVIEWING -> REJECT); a new instance takes over
+crash points reached and survived: ['after_remote_id', 'after_completion_event', 'after_fetch', 'after_evidence', 'after_release', 'before_decision', 'after_decision']; not on this path: ['after_launch']
+
+CHECKS:
+  final_state: REJECT
+  one_launch: True
+  artifacts_recorded_once: True
+  ledger_rows_unique: True
+  reservation_released: True
+  rows_rescored_exactly_by_the_loaded_scorer: 12230
+  evidence_label: an archived run served again: its own identities, no new execution
+  decision: REJECT
+  decision_reason: criteria: best_minus_baseline -0.0859 < 0.0; code REJECT; reviewer REJECT -> REJECT
+  next_action: {'action': 'stop', 'why': 'rejected by the predeclared criteria or the reviewer'}
+
+EVIDENCE:
+  rows 12633 = scored 12252 + failed 381; gated 22
+  baseline (our submission re-made) 82.784309; best search config 82.698441; best - baseline -0.085868
+  costs {'engine_s_failed': 453.6, 'engine_s_scored': 104683.4, 'evaluations': 12633, 'minutes': 90.0, 'wall_s_all': 129297.5}
+  scorer 73d7581050ebd259 at T 383.0
+  failure reasons [['gatk_failure', 381]]

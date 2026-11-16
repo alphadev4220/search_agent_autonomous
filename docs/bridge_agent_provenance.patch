@@ -1,0 +1,192 @@
+From cbef7fbab74eb3777db3dd2fe314e6fc24c68204 Mon Sep 17 00:00:00 2001
+From: root <root@m28921.contaboserver.net>
+Date: Mon, 16 Nov 2026 08:29:30 +0100
+Subject: [PATCH] supply/agent.py: opt-in provenance for the sa_auto bridge
+ (rule_version, exp, epoch, parent kind, seed file sha256; stale-epoch
+ refusal)
+
+A proposal that declares none of the new fields is taken exactly as before; test_supply_agent.py unchanged and passing.
+On C (iso_cmd.sh): 48 passed (43 existing + 5 new). Not merged, not loaded.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ scripts/solver_v2/supply/agent.py | 36 +++++++++++++-
+ tests/test_sa_auto_bridge.py      | 78 +++++++++++++++++++++++++++++++
+ 2 files changed, 112 insertions(+), 2 deletions(-)
+ create mode 100644 tests/test_sa_auto_bridge.py
+
+diff --git a/scripts/solver_v2/supply/agent.py b/scripts/solver_v2/supply/agent.py
+index e53cba0..2d4cddf 100644
+--- a/scripts/solver_v2/supply/agent.py
++++ b/scripts/solver_v2/supply/agent.py
+@@ -194,12 +194,13 @@ def far_axes(axes, a, b, share=SEEDS_FAR):
+ class Proposal:
+     __slots__ = ('id', 'rule', 'kind', 'n', 'start', 'sets', 'configs', 'note', 'trial', 'search', 't_in',
+                  'made', 'queued', 'done', 'real', 'failed', 'dropped', 'best', 'best_delta', 'beat_start', 'steps',
+-                 'rej', 'open', 'why', 'rng', 'file')
++                 'rej', 'open', 'why', 'rng', 'file', 'prov')
+ 
+     def __init__(self, pid, rule, kind):
+         self.id, self.rule, self.kind = pid, rule, kind
+         self.n, self.start, self.sets, self.configs = 0, None, {}, None
+         self.note, self.trial, self.search, self.t_in, self.file = None, False, 0, 0.0, None
++        self.prov = {}
+         self.made = self.queued = self.done = self.real = self.failed = self.dropped = 0
+         self.beat_start = self.steps = 0
+         self.best = self.best_delta = None
+@@ -390,6 +391,14 @@ class AgentSource:
+         pid = f's{int(n_search):02d}'
+         meta.update(rule=rule.strip(), id=pid, n_file=len(cs), note=(str(obj.get('note'))[:300] if obj.get('note') else None),
+                     trial=bool(obj.get('trial')))
++        try:                                            # the consumed file's identity (sa_auto bridge)
++            import hashlib as _hl
++            with open(path, 'rb') as _f:
++                meta['file_sha256'] = _hl.sha256(_f.read()).hexdigest()
++        except Exception:                                                 # noqa: BLE001
++            meta['file_sha256'] = None
++        sprov = {k: v for k, v in (('agent_rule_version', obj.get('rule_version')), ('agent_exp', obj.get('exp')))
++                 if v is not None}
+         rej = collections.Counter()
+         out, here = [], set()
+         want = max(0, int(max_n))
+@@ -419,6 +428,9 @@ class AgentSource:
+             if cand is None:
+                 rej['invalid'] += 1
+                 continue
++            if sprov and isinstance(getattr(cand, 'agent', None), dict):
++                cand.agent.update(sprov, agent_epoch=int(n_search), agent_parent_kind='none',
++                                  agent_seed_sha256=meta.get('file_sha256'))
+             cn = getattr(cand, 'canon', None)
+             if cn in here or cn in self.by_canon:
+                 rej['dup'] += 1
+@@ -449,7 +461,8 @@ class AgentSource:
+             except Exception:                                             # noqa: BLE001
+                 self.stats['seeds_file_fault'] += 1
+             self._write({'event': 'seeds', 'id': p.id, 'rule': p.rule, 'search': p.search, 'n': p.n,
+-                         'n_file': meta.get('n_file'), 'not_taken': dict(p.rej), 'note': p.note, 't_min': self._min(now)})
++                         'n_file': meta.get('n_file'), 'not_taken': dict(p.rej), 'note': p.note, 't_min': self._min(now),
++                         **({'file_sha256': meta['file_sha256']} if meta.get('file_sha256') else {})})
+             self._say(f'  [v2-agent] search #{p.search} starts from {p.n} config(s) of the search agent (rule {p.rule}; '
+                       f'{meta.get("n_file")} in the seeds file' + (f', not taken: {dict(p.rej)}' if p.rej else '') + ')')
+             self._retire(p)
+@@ -528,7 +541,21 @@ class AgentSource:
+             return None, f'id {pid} was already taken this round'
+         if kind not in ('configs', 'recipe'):
+             return None, '"kind" must be "configs" or "recipe"'
++        # PROVENANCE (sa_auto bridge, opt-in): a proposal that declares any of rule_version / exp / epoch has them
++        # carried onto every config it makes (agent_rule_version, agent_exp, agent_epoch, agent_parent_kind on the
++        # DONE row), and one made for ANOTHER search epoch than the current one is refused as stale. A proposal that
++        # declares none of them is taken exactly as before.
++        ep = obj.get('epoch')
++        if ep is not None:
++            try:
++                ep = int(ep)
++            except (TypeError, ValueError):
++                return None, '"epoch" must be an integer'
++            if ep != int(self.search):
++                return None, f'stale: made for search #{ep}, the round is in search #{int(self.search)}'
+         p = Proposal(pid.strip(), rule.strip(), kind)
++        p.prov = {k: v for k, v in (('agent_rule_version', obj.get('rule_version')), ('agent_exp', obj.get('exp')),
++                                    ('agent_epoch', ep)) if v is not None}
+         p.note = (str(obj.get('note'))[:300] if obj.get('note') is not None else None)
+         p.trial = bool(obj.get('trial'))
+         p.search, p.t_in = self.search, now
+@@ -662,6 +689,11 @@ class AgentSource:
+                 c = self.make(cfg, p.rule, p.id, axes)
+             except Exception:                                             # noqa: BLE001
+                 self.stats['make_fault'] += 1
++            if c is not None and getattr(p, 'prov', None) and isinstance(getattr(c, 'agent', None), dict):
++                # parent kind: a recipe, or a config that leaves a searched axis to the champion, starts FROM the
++                # champion at draw time; a whole config has no parent
++                whole = not (set(self.axes.table) - set(vals))
++                c.agent.update(p.prov, agent_parent_kind='none' if (p.kind == 'configs' and whole) else 'draw_champion')
+             if c is None:
+                 p.rej['invalid'] += 1
+                 self.stats['invalid'] += 1
+diff --git a/tests/test_sa_auto_bridge.py b/tests/test_sa_auto_bridge.py
+new file mode 100644
+index 0000000..5004c6e
+--- /dev/null
++++ b/tests/test_sa_auto_bridge.py
+@@ -0,0 +1,78 @@
++"""The sa_auto bridge (supply/agent.py, OPT-IN provenance; NOT active until a proposal declares it).
++
++A proposal that declares rule_version / exp / epoch gets them onto every config it makes (agent_rule_version, agent_exp,
++agent_epoch) with the config's parent kind (agent_parent_kind: 'none' for a whole config, 'draw_champion' for a recipe
++or a partial config, which start from the champion at draw time), and is refused when made for another search epoch.
++A seeds file's sha256 is logged with the seeds event; declared provenance rides on the seed candidates.
++A proposal that declares none of it is taken exactly as before (the unchanged tests in test_supply_agent.py).
++No docker, no DB, no platform. Runs on server C only (the repo rule)."""
++import hashlib
++import os
++import sys
++from pathlib import Path
++
++sys.path.insert(0, str(Path(__file__).resolve().parent))
++import test_supply_agent as T  # noqa: E402
++
++AG = T.AG
++
++
++def _whole(**over):
++    c = {k: v for k, v in T.CHAMP.items() if k in T._axes().table}
++    c.update(over)
++    return c
++
++
++def test_without_provenance_the_tag_is_exactly_as_before(tmp_path):
++    src, state, logs, champ, made = T._world(tmp_path)
++    T._put(src, {'id': 'p1', 'rule': 'r17', 'kind': 'configs', 'configs': [{'pad': 4}]})
++    got = src.step(10)
++    assert len(got) == 1 and got[0].agent == {'agent_rule': 'r17', 'agent_prop': 'p1'}
++
++
++def test_declared_provenance_and_parent_kind_ride_on_every_config(tmp_path):
++    src, state, logs, champ, made = T._world(tmp_path)
++    T._put(src, {'id': 'p1', 'rule': 'r17', 'kind': 'configs', 'rule_version': 4, 'exp': 'X1', 'epoch': 0,
++                 'configs': [{'pad': 4}, _whole(pad=6)]})
++    T._put(src, {'id': 'p2', 'rule': 'r3', 'kind': 'recipe', 'n': 3, 'rule_version': 2, 'exp': 'X2',
++                 'recipe': {'start': 'champion', 'set': {'pad': {'range': [2, 9]}}}})
++    got = src.step(10)
++    by = {}
++    for c in got:
++        by.setdefault(c.agent['agent_prop'], []).append(c.agent)
++    p1 = by['p1']
++    assert {a['agent_parent_kind'] for a in p1} == {'draw_champion', 'none'}     # partial vs whole
++    assert all(a['agent_rule_version'] == 4 and a['agent_exp'] == 'X1' and a['agent_epoch'] == 0 for a in p1)
++    assert all(a['agent_parent_kind'] == 'draw_champion' and a['agent_rule_version'] == 2 and 'agent_epoch' not in a
++               for a in by['p2'])
++
++
++def test_a_proposal_for_another_epoch_is_refused_as_stale(tmp_path):
++    src, state, logs, champ, made = T._world(tmp_path)
++    T._put(src, {'id': 'p1', 'rule': 'r17', 'kind': 'configs', 'epoch': 1, 'configs': [{'pad': 4}]})
++    assert src.step(10) == []
++    rows = T._rows(src)
++    assert rows[0]['event'] == 'refused' and 'stale' in rows[0]['why']
++    T._put(src, {'id': 'p2', 'rule': 'r17', 'kind': 'configs', 'epoch': 'x', 'configs': [{'pad': 4}]})
++    assert src.step(10) == [] and 'integer' in T._rows(src)[-1]['why']
++
++
++def test_seeds_file_identity_and_declared_provenance(tmp_path):
++    src, state, logs, champ, made = T._world(tmp_path)
++    T._seed_file(src, {'rule': 'r7', 'rule_version': 3, 'exp': 'X9', 'configs': [dict(T.FAR_A), dict(T.FAR_B)]})
++    raw = open(src.seeds_path(), 'rb').read()
++    got, meta = src.restart_seeds(1, dict(T.CHAMP), max_n=2, min_far=4)
++    assert meta['file_sha256'] == hashlib.sha256(raw).hexdigest()
++    assert got and all(c.agent['agent_parent_kind'] == 'none' and c.agent['agent_rule_version'] == 3 and
++                       c.agent['agent_epoch'] == 1 and c.agent['agent_seed_sha256'] == meta['file_sha256'] for c in got)
++    src.seeds_started(meta, got)
++    ev = [r for r in T._rows(src) if r['event'] == 'seeds'][0]
++    assert ev['file_sha256'] == meta['file_sha256']
++
++
++def test_seeds_without_provenance_keep_their_tag(tmp_path):
++    src, state, logs, champ, made = T._world(tmp_path)
++    T._seed_file(src, {'rule': 'r7', 'configs': [dict(T.FAR_A)]})
++    got, meta = src.restart_seeds(1, dict(T.CHAMP), max_n=1, min_far=4)
++    assert got and got[0].agent == {'agent_rule': 'r7', 'agent_prop': 's01'}
++    assert meta['file_sha256']                                   # the identity is logged either way
+-- 
+2.43.0
+
