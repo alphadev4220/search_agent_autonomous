@@ -346,7 +346,9 @@ class ReplayPairCAdapter(ConfirmCAdapter):
         self._rsync(str(stage).rstrip('/') + '/', f'{HOST}:{live_dir}/')
         hours = float(rp.get('arm_hours') or plan['resources']['hours'])
         per_arm = max(2, int(plan['resources'].get('inflight', 24)) // 2)
-        cmd = (f'cd {RD} && nohup setsid bash {live_dir}/pair_{name}.sh {name} {live_dir} {pub_dir} '
+        # `cd X || exit; nohup ... &` -- NOT `cd X && nohup ... &`: that backgrounds the whole list in a subshell
+        # whose stdout is the ssh channel and which waits for the job, so ssh hung until the pair ended (11-17 01:03Z)
+        cmd = (f'cd {RD} || exit 3; nohup setsid bash {live_dir}/pair_{name}.sh {name} {live_dir} {pub_dir} '
                f'{shlex.quote(cal["chrom"])} {hours} {per_arm} {int(hours * 3600 + 900)} '
                f'{int((rp.get("random") or {}).get("base", 0))} {int((rp.get("random") or {}).get("with", 0))} '
                f'> {RD}/out/{name}_pair.txt 2>&1 < /dev/null & echo started $!')
@@ -391,7 +393,8 @@ class ReplayPairCAdapter(ConfirmCAdapter):
         if not rid.startswith('au_'):
             raise AdapterRefused('stop() only ends this system\'s own runs')
         e = self._entry(rid)
-        kills = [f'ps -p {int(e["pid"])} -o args= | grep -q "sa_{rid}" && kill -TERM {int(e["pid"])}'] if e else []
+        kills = [f'ps -p {int(e["pid"])} -o args= | grep -q "sa_{rid}" && kill -TERM {int(e["pid"])}'] if e else \
+            [f'pkill -TERM -f "{proc_pattern(f"pair_sa_{rid}.sh")}"']       # no registry line: the job by its script
         kills += [f'pkill -TERM -f "{proc_pattern(f"sa_{rid}_{a}")} "' for a in self.RUNS]
         self._ssh('; '.join(kills) + '; true')
 
@@ -400,8 +403,12 @@ class ReplayPairCAdapter(ConfirmCAdapter):
         got = {}
         e = self._entry(rid) or {}
         items = [(f'{HOST}:{RD}/out/sa_{rid}_pair.txt', dest / 'pair.txt', 'pair.txt')]
-        if e.get('data_dir'):
-            items.append((f'{HOST}:{e["data_dir"]}/picks_sa_{rid}.json', dest / 'picks.json', 'picks.json'))
+        ddir = e.get('data_dir')
+        if not ddir:                                  # no registry line (an uncertain launch): find the picks file
+            rc, out, _ = self._ssh(f'ls -d {RD}/data/*/picks_sa_{rid}.json 2>/dev/null | head -1; true')
+            ddir = str(Path(out.strip()).parent) if out.strip() else None
+        if ddir:
+            items.append((f'{HOST}:{ddir}/picks_sa_{rid}.json', dest / 'picks.json', 'picks.json'))
         for run in self.RUNS:
             name = f'sa_{rid}_{run}'
             for remote, local in ((f'{HOST}:{RD}/out/{name}.txt', 'harness.txt'),
