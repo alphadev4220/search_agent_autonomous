@@ -265,15 +265,23 @@ class DiscoveryCAdapter(ConfirmCAdapter):
 PAIR_SH = r"""#!/bin/bash
 set -u
 RD=/mnt/work/minos_worktree/inv_c
-NAME=$1; LIVE=$2; PUB=$3; CHROM=$4; HOURS=$5; PER_ARM=$6; TMO_ARM=$7; RAND_B=${8:-0}; RAND_W=${9:-0}
+NAME=$1; LIVE=$2; PUB=$3; CHROM=$4; HOURS=$5; PER_ARM=$6; TMO_ARM=$7; RAND_B=${8:-0}; RAND_W=${9:-0}; FIRST=${10:-base}
 cd $RD
 start_run() {  # name datadir seeds hours inflight extra-env...
   local n=$1 d=$2 sd=$3 h=$4 inf=$5; shift 5
   env INV_SKIP_SEEDS=1 INV_OBJ=score INV_EXTRA_SEEDS=$sd "$@" bash h/runh_sa.sh $n $CHROM $d $n $h $inf \
     | sed -n 's/^started \([0-9]*\)$/\1/p'
 }
-PB=$(start_run ${NAME}_base $LIVE seeds_${NAME}_base.json $HOURS $PER_ARM INV_SCORERS=4 TMO=$TMO_ARM INV_RANDOM_SEEDS=$RAND_B)
-PW=$(start_run ${NAME}_with $LIVE seeds_${NAME}_with.json $HOURS $PER_ARM INV_SCORERS=4 TMO=$TMO_ARM INV_RANDOM_SEEDS=$RAND_W)
+# the arm started first alternates between pairs (FIRST): both of the first two null pairs had the SECOND-started
+# arm end lower (-0.052, -0.061) -- a start-order edge must not sit on one side of every pair
+if [ "$FIRST" = with ]; then
+  PW=$(start_run ${NAME}_with $LIVE seeds_${NAME}_with.json $HOURS $PER_ARM INV_SCORERS=4 TMO=$TMO_ARM INV_RANDOM_SEEDS=$RAND_W)
+  PB=$(start_run ${NAME}_base $LIVE seeds_${NAME}_base.json $HOURS $PER_ARM INV_SCORERS=4 TMO=$TMO_ARM INV_RANDOM_SEEDS=$RAND_B)
+else
+  PB=$(start_run ${NAME}_base $LIVE seeds_${NAME}_base.json $HOURS $PER_ARM INV_SCORERS=4 TMO=$TMO_ARM INV_RANDOM_SEEDS=$RAND_B)
+  PW=$(start_run ${NAME}_with $LIVE seeds_${NAME}_with.json $HOURS $PER_ARM INV_SCORERS=4 TMO=$TMO_ARM INV_RANDOM_SEEDS=$RAND_W)
+fi
+echo "FIRST $FIRST"
 echo "$(date -u +%H:%M:%SZ) ARMS base ${PB:-none} with ${PW:-none}"
 if [ -z "$PB" ] || [ -z "$PW" ]; then kill -TERM $PB $PW 2>/dev/null; echo "ARM START FAILED"; exit 3; fi
 while kill -0 $PB 2>/dev/null || kill -0 $PW 2>/dev/null; do sleep 10; done
@@ -346,11 +354,14 @@ class ReplayPairCAdapter(ConfirmCAdapter):
         self._rsync(str(stage).rstrip('/') + '/', f'{HOST}:{live_dir}/')
         hours = float(rp.get('arm_hours') or plan['resources']['hours'])
         per_arm = max(2, int(plan['resources'].get('inflight', 24)) // 2)
+        import hashlib
+        first = 'with' if int(hashlib.sha1(rid.encode()).hexdigest(), 16) % 2 else 'base'   # alternates across pairs
         # `cd X || exit; nohup ... &` -- NOT `cd X && nohup ... &`: that backgrounds the whole list in a subshell
         # whose stdout is the ssh channel and which waits for the job, so ssh hung until the pair ended (11-17 01:03Z)
         cmd = (f'cd {RD} || exit 3; nohup setsid bash {live_dir}/pair_{name}.sh {name} {live_dir} {pub_dir} '
                f'{shlex.quote(cal["chrom"])} {hours} {per_arm} {int(hours * 3600 + 900)} '
                f'{int((rp.get("random") or {}).get("base", 0))} {int((rp.get("random") or {}).get("with", 0))} '
+               f'{first} '
                f'> {RD}/out/{name}_pair.txt 2>&1 < /dev/null & echo started $!')
         try:
             rc, out, err = self._ssh(cmd, timeout=self.timeout_s)
@@ -364,7 +375,7 @@ class ReplayPairCAdapter(ConfirmCAdapter):
             raise AdapterRefused(f'the pair job failed to start: {(out + err).strip()[:300]}')
         e = {'remote_id': rid, 'name': name, 'pid': int(m.group(1)), 'data_dir': live_dir, 'published_dir': pub_dir,
              'start_utc': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), 'exp_id': plan.get('exp_id'),
-             'per_arm_inflight': per_arm, 'arm_hours': hours}
+             'per_arm_inflight': per_arm, 'arm_hours': hours, 'first_started': first}
         C.STATE.mkdir(parents=True, exist_ok=True)
         with open(self.reg, 'a') as f:
             f.write(json.dumps(e) + '\n')
