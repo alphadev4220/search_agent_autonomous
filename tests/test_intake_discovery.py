@@ -24,6 +24,10 @@ def test_reachability_tests_are_refused_by_default(monkeypatch):
     monkeypatch.setattr(intake, 'CAP_TESTS_ALLOWED', False)
     plan, why = intake.validate_request(_req(), PROFILE)
     assert plan is None and 'not run' in why and 'coverage test' in why
+    plan, why = intake.validate_request(_req(objective={'kind': 'score'},
+                                             criteria={'metric': 'best_minus_baseline', 'accept_at_least': 0.05,
+                                                       'reject_below': 0.0}), PROFILE)
+    assert plan is None and 'not run' in why                       # the score form of the same question too
 
 
 def _req(**kw):

@@ -49,11 +49,12 @@ def validate_request(req, profile):
     if not str(req.get('question') or '').strip():
         return None, 'a question is required'
     ob = req.get('objective') or {}
-    if ob.get('kind') == 'cap' and not CAP_TESTS_ALLOWED:
+    if ob.get('kind') in ('cap', 'score') and not CAP_TESTS_ALLOWED:
         # Boris 2026-11-17 ~04:05Z: "such test isn't needed" -- a reachability test at the winner's caps searches the
         # area our live search already covered (we submitted the best of everything evaluated); the coverage test
         # (sa_auto coverage.py: our own promising areas, densely, on the published key, 4 rounds) answers it
-        return None, ('cap / reachability tests are not run (Boris 2026-11-17: they repeat the area the live search '
+        # (11-17 08:48Z the agent filed the same question as a "score" objective, R ca3fon: both kinds are closed)
+        return None, ('cap / score reachability tests are not run (Boris 2026-11-17: they repeat the area the live search '
                       'already covered; the coverage test answers "is it inside our areas"). File C requests only for '
                       'what neither the coverage test nor the replays answer.')
     if ob.get('kind') not in ('cap', 'score'):
