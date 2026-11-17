@@ -221,3 +221,102 @@ def test_record_counts_a_gain_only_when_accepted(tmp_path):
     assert v == {'e1': 'closes', 'e2': 'not_accepted', 'e3': 'worse'}
     assert RP.rule_verdict(RP.read_records(p), 'r7', 'T1') == dict(RP.rule_verdict(RP.read_records(p), 'r7', 'T1'),
                                                                      state='failed', pairs=2, closes=1, worse=1)
+
+
+# ---- the three jobs ------------------------------------------------------------------------------------------------
+def _add_seed_rows(k, n=256, prop='s02', rule='r7'):
+    p = RP.SMAC3 / k / 'trials.jsonl'
+    txt = p.read_text().rsplit('\n', 1)[0] + '\n'               # drop the torn last line
+    rows = [{'event': 'DONE', 'config_id': f'sd{i}', 'params': {'p': 5000 + i}, 'score': 70.0, 'failed': i % 10 == 0,
+             'start_ts': 2000.0 + (n - i), 'finish_ts': 2001.0 + (n - i), 'ts': 2001.0 + (n - i),
+             'generator': 'agent', 'design_source': 'agent_seed', 'agent_rule': rule, 'agent_prop': prop, 'search': 2}
+            for i in range(n)]
+    p.write_text(txt + '\n'.join(json.dumps(r) for r in rows) + '\n')
+
+
+def test_first_proposal_by_job(tmp_path, monkeypatch):
+    k = _live_round(tmp_path, monkeypatch)
+    d = {'agent': [{'prop': 'p0002', 'rule': 'r7', 'kind': 'redraw'}, {'prop': 'p0009', 'rule': 'r7', 'kind': 'opening'}],
+         'seeded': [{'search': 3, 'rule': 'r7'}, {'search': 2, 'rule': 'r7'}]}
+    assert RP.first_proposal(k, 'r7', 'refinement', d)[0] == 'p0002'
+    assert RP.first_proposal(k, 'r7', 'opening', d)[0] == 'p0009'
+    assert RP.first_proposal(k, 'r7', 'seeds', d)[0] == 's02'              # the earliest seeded search
+    assert RP.first_proposal(k, 'r3', 'seeds', d) == (None, None)
+    assert [RP.job_of_kind(x) for x in ('opening', 'seeds', 'redraw', 'generated', None)] == \
+        ['opening', 'seeds', 'refinement', 'refinement', 'refinement']
+
+
+def test_seed_pair_swaps_seeds_in_at_the_live_share(tmp_path, monkeypatch):
+    k = _live_round(tmp_path, monkeypatch)
+    _add_seed_rows(k, n=256)
+    s = RP.seed_arm_seeds(k, 'r7', 's02')
+    assert s['base'] == [] and s['random'] == {'base': 48, 'with': 16}     # 256 of 384 starts -> 32 of 48
+    assert len(s['with']) == 32
+    assert [x['params']['p'] for x in s['with'][:3]] == [5255, 5254, 5253]  # in the order the miner read them
+    assert s['meta']['seeds_failed_live'] == 26 and s['meta']['seeds_used'] == 32
+    with pytest.raises(ValueError):
+        RP.seed_arm_seeds(k, 'r7', 's09')
+
+
+def test_noise_and_verdicts_are_per_kind_and_job():
+    recs = [{'null': True, 'gain': 0.01}, {'null': True, 'gain': -0.03},
+            {'null': True, 'gain': 0.2, 'job': 'seeds'}]
+    assert RP.noise_threshold(recs, 'known') == pytest.approx(0.045)
+    assert RP.noise_threshold(recs, 'seeds') is None                         # one seed null is not enough
+    recs.append({'null': True, 'gain': -0.1, 'job': 'seeds'})
+    assert RP.noise_threshold(recs, 'seeds') == pytest.approx(0.3)           # fresh searches scatter more
+    mk = lambda k, job: {'rule': 'r7', 'rule_version_ts': 'T1', 'round_key': k, 'gain': 0.5, 'verdict': 'closes',
+                         'job': job}
+    rs = [mk('k1', 'seeds'), mk('k2', 'seeds'), mk('k3', 'refinement')]
+    assert RP.rule_verdict(rs, 'r7', 'T1', 'seeds')['state'] == 'proven'
+    assert RP.rule_verdict(rs, 'r7', 'T1', 'refinement')['state'] == 'pending'   # success in one job is not another's
+    assert RP.rule_verdict(rs, 'r7', 'T1', 'opening')['pairs'] == 0
+
+
+def test_queue_files_nulls_of_each_kind_then_due_jobs(store, gov, home, tmp_path, monkeypatch):
+    c = Controller(store, gov, {}, sessions=Sessions('rules'))
+    built = []
+
+    def fake_build(k, d, xid, rid=None, r=None, thr=None, records_path=None, job=None):
+        built.append((xid, rid, job, thr))
+        return dict(_pair_plan(tmp_path, rule=rid, thr=thr or 0.02), round_key=k)
+    monkeypatch.setattr(RP, 'build_plan', fake_build)
+    monkeypatch.setattr(RP, 'TRUTH', tmp_path / 'truth')
+    monkeypatch.setattr(RP, 'SMAC3', tmp_path / 'smac3')
+    monkeypatch.setattr(RP, 'SKIPS', tmp_path / 'skips.json')
+    dg = tmp_path / 'rounds'
+    dg.mkdir()
+    for i, k in enumerate(('round_' + 'a1' * 8, 'round_' + 'b2' * 8)):
+        (tmp_path / 'truth' / k).mkdir(parents=True)
+        (tmp_path / 'truth' / k / 'truth.vcf.gz').write_text('x')
+        (tmp_path / 'smac3' / k).mkdir(parents=True)
+        (tmp_path / 'smac3' / k / 'agent.jsonl').write_text('')
+        (tmp_path / 'smac3' / k / 'trials.jsonl').write_text('')
+        (dg / f'{k}.json').write_text(json.dumps({'round_key': k, 'winner_score': 90, 'platform_score': 89,
+                                                  'start_utc': f'2026-11-16T1{i}:00:00Z',
+                                                  'agent': [{'rule': 'r7', 'prop': 'p1', 'kind': 'redraw'}],
+                                                  'seeded': [{'rule': 'r7', 'search': 1}]}))
+    rules = tmp_path / 'rules.json'
+    rules.write_text(json.dumps({'rules': {'r7': {
+        'status': 'proven', 'created': '2026-11-01T00:00:00Z', 'history': [{'ts': '2026-11-01T00:00:00Z', 'what': 'created'}],
+        'jobs': {'seeds': {'status': 'trial', 'replay': {'due': True}},
+                 'refinement': {'status': 'proven', 'replay': {'due': True}},
+                 'opening': {'status': 'trial', 'replay': {'due': False}}}}}}))
+    recp = tmp_path / 'replays.jsonl'
+    kw = dict(rules_path=rules, digests_dir=dg, records_path=recp)
+    x = RP.next_plan(store, c, **kw)
+    assert x[1] == 'null pair (known)'
+    assert RP.next_plan(store, c, **kw) is None                    # one replay pair in flight at a time
+    store.transition(x[0], 'CANCELLED', 'test', 'done')
+    recp.write_text('\n'.join(json.dumps(r) for r in ({'null': True, 'gain': 0.0, 'round_key': 'a'},
+                                                      {'null': True, 'gain': 0.01, 'round_key': 'b'})) + '\n')
+    x = RP.next_plan(store, c, **kw)
+    assert x[1] == 'null pair (seeds)' and built[-1][2] == 'seeds'
+    store.transition(x[0], 'CANCELLED', 'test', 'done')
+    with open(recp, 'a') as f:
+        for k in ('a', 'b'):
+            f.write(json.dumps({'null': True, 'gain': 0.1, 'job': 'seeds', 'round_key': k}) + '\n')
+    x = RP.next_plan(store, c, **kw)
+    assert built[-1][1:3] == ('r7', 'seeds')                       # the TRIAL job first (a candidate), then proven
+    assert built[-1][3] == pytest.approx(0.15)                     # judged against the SEEDS noise floor
+    assert x[0].startswith('XRP_r7_s_')

@@ -38,9 +38,28 @@ THR_FLOOR = 0.02                   # a gain under 0.02 points is never called re
 THR_MULT = 1.5                     # x the largest null |gain|
 
 
+# ---- the three jobs (Boris 2026-11-17 "ok"): each has its own record, status and replay test ------------------------
+JOBS = ('opening', 'refinement', 'seeds')
+#: restart-seed pairs run at 1/8 of the live start count: the live restart starts N = 384 configs, up to 256 of them the
+#: agent's seeds and the rest uniform random; on C an arm starts SEED_STARTS with the same agent share
+LIVE_STARTS, SEED_STARTS = 384, 48
+
+
+def job_of_kind(kind):
+    """The digest's proposal kind -> its job: the opening, restart seeds, or refinement (everything proposed in-round)."""
+    return 'opening' if kind == 'opening' else 'seeds' if kind == 'seeds' else 'refinement'
+
+
 # ---- the arms ------------------------------------------------------------------------------------------------------
-def first_proposal(round_key, rule):
-    """The rule's first proposal taken in the round: (prop id, its agent.jsonl 'taken' line) or (None, None)."""
+def first_proposal(round_key, rule, job=None, digest=None):
+    """The rule's first proposal of the round (of `job`, classified by the round digest's proposal kinds):
+    (prop id, its agent.jsonl 'taken' line) or (None, None). For 'seeds': the seeds that started a search (s<NN>)."""
+    if job == 'seeds':
+        for sd in sorted((digest or {}).get('seeded') or [], key=lambda x: int(x.get('search') or 0)):
+            if sd.get('rule') == rule:
+                return f's{int(sd["search"]):02d}', sd
+        return None, None
+    kinds = {g.get('prop'): job_of_kind(g.get('kind')) for g in (digest or {}).get('agent') or []}
     p = SMAC3 / round_key / 'agent.jsonl'
     if not p.exists():
         return None, None
@@ -49,9 +68,31 @@ def first_proposal(round_key, rule):
             e = json.loads(ln)
         except json.JSONDecodeError:
             continue
-        if e.get('event') == 'taken' and e.get('rule') == rule:
+        if e.get('event') == 'taken' and e.get('rule') == rule and (job is None or kinds.get(e['id']) == job):
             return e['id'], e
     return None, None
+
+
+def seed_arm_seeds(round_key, rule, prop, starts=SEED_STARTS):
+    """A RESTART-SEED pair: both arms are a NEW search (nothing of the earlier searches: the miner keeps restarted
+    searches apart). base = `starts` uniform random configs (the miner's default restart); with = the rule's seeds, as
+    many as the live share (seeds used / 384) of `starts`, in the order the miner read them, + random for the rest --
+    the same random draws as base (the harness's fixed RNG), so the arms differ only by the swapped-in seeds."""
+    rows = [r for r in _done_rows(SMAC3 / round_key / 'trials.jsonl')
+            if r.get('agent_prop') == prop and r.get('agent_rule') == rule and r.get('design_source') == 'agent_seed']
+    if not rows:
+        raise ValueError(f'{round_key}: no seed rows of {rule} / {prop}')
+    rows.sort(key=lambda r: float(r.get('start_ts') or r['ts']))
+    seen, seeds = set(), []
+    for r in rows:
+        if r['config_id'] not in seen:
+            seen.add(r['config_id'])
+            seeds.append({'params': r['params'], 'src': f'seed_{rule}'})
+    k = max(1, min(starts, round(starts * min(len(seeds), LIVE_STARTS) / LIVE_STARTS)))
+    meta = {'seeds_live': len(seeds), 'seeds_used': k, 'starts': starts, 'random_with': starts - k,
+            'seeds_failed_live': sum(1 for r in rows if r.get('failed')),
+            'seed_live_best': max((float(r['score']) for r in rows if r.get('score') is not None), default=None)}
+    return {'base': [], 'with': seeds[:k], 'random': {'base': starts, 'with': starts - k}, 'meta': meta}
 
 
 def _done_rows(trials):
@@ -125,9 +166,15 @@ def _utc(s):
     return datetime.datetime.strptime(s, '%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=datetime.timezone.utc).timestamp()
 
 
-def eligible_rounds(rule_id, rule, digests_dir=None, done=()):
-    """Revealed rounds, newest first, that started after the rule's current version, where it had a proposal, whose
-    recovered key and trials exist, and which were not replayed for it yet."""
+def _has_job(d, rule_id, job):
+    if job == 'seeds':
+        return any(sd.get('rule') == rule_id for sd in d.get('seeded') or ())
+    return any(a.get('rule') == rule_id and (job is None or job_of_kind(a.get('kind')) == job) for a in d.get('agent') or ())
+
+
+def eligible_rounds(rule_id, rule, digests_dir=None, done=(), job=None):
+    """Revealed rounds, newest first, that started after the rule's current version, where it worked in `job`, whose
+    recovered key and trials exist, and which were not replayed for it (in that job) yet."""
     vt = version_ts(rule)
     if not vt:
         return []
@@ -143,7 +190,7 @@ def eligible_rounds(rule_id, rule, digests_dir=None, done=()):
             continue
         if not d.get('start_utc') or _utc(d['start_utc']) <= vts:
             continue
-        if not any(a.get('rule') == rule_id for a in d.get('agent') or ()):
+        if not _has_job(d, rule_id, job):
             continue
         if not (TRUTH / k / 'truth.vcf.gz').exists() or not (SMAC3 / k / 'trials.jsonl').exists():
             continue
@@ -237,6 +284,7 @@ def record(exp_id, plan, ev, decision, path=None):
     g = ev.get('pair_gain')
     line = {'exp': exp_id, 'ts': datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
             'rule': rp.get('rule'), 'rule_version_ts': rp.get('version_ts'), 'prop': rp.get('prop'),
+            'job': rp.get('job'),
             'round_key': plan['round_key'], 'null': rp.get('rule') is None, 'gain': g, 'threshold': thr,
             # a gain counts only when the pair was ACCEPTED (an Opus review on the requested model agreed); a gain the
             # reviewer lowered or that a fallback review saw is 'not_accepted' and never counts either way
@@ -256,20 +304,23 @@ def read_records(path=None):
     return [json.loads(x) for x in open(path) if x.strip()] if path.exists() else []
 
 
-def noise_threshold(records=None):
-    """None until NULL_MIN null pairs exist; then max(THR_FLOOR, THR_MULT x the largest null |gain|)."""
+def noise_threshold(records=None, kind='known'):
+    """None until NULL_MIN null pairs of the kind exist; then max(THR_FLOOR, THR_MULT x the largest null |gain|).
+    kind 'known': arms that start from what the live search knew (opening / refinement pairs); 'seeds': arms that
+    start a NEW search from random configs (restart-seed pairs) -- a fresh search scatters more, so it has its own."""
     nulls = [r['gain'] for r in (records if records is not None else read_records()) if r.get('null')
-             and r.get('gain') is not None]
+             and r.get('gain') is not None and (('seeds' if r.get('job') == 'seeds' else 'known') == kind)]
     if len(nulls) < NULL_MIN:
         return None
     return max(THR_FLOOR, THR_MULT * max(abs(g) for g in nulls))
 
 
-def rule_verdict(records, rule_id, version_ts_now):
-    """The replay record of one rule's CURRENT version: proven when 2+ distinct rounds close the gap and none is worse;
-    failed when 2+ rounds are judged and it is not proven."""
+def rule_verdict(records, rule_id, version_ts_now, job=None):
+    """The replay record of one rule's CURRENT version in one JOB (None = every job): proven when 2+ distinct rounds
+    close the gap and none is worse; failed when 2+ rounds are judged and it is not proven."""
     rs = [r for r in records if r.get('rule') == rule_id and r.get('verdict') in ('closes', 'worse', 'no_effect') and
-          (version_ts_now is None or r.get('rule_version_ts') == version_ts_now)]
+          (version_ts_now is None or r.get('rule_version_ts') == version_ts_now) and
+          (job is None or (r.get('job') or 'refinement') == job)]
     by_round = {}
     for r in rs:
         by_round[r['round_key']] = r                        # one judgement per round (the latest)
@@ -305,18 +356,25 @@ def _ensure_prepped(round_key):
     return local
 
 
-def build_plan(round_key, digest, exp_id, rule_id=None, rule=None, threshold=None, records_path=None):
-    """A replay_pair plan (rule None = a null pair). Raises ValueError when the round cannot carry one."""
+def build_plan(round_key, digest, exp_id, rule_id=None, rule=None, threshold=None, records_path=None, job=None):
+    """A replay_pair plan (rule None = a null pair) for one job. Raises ValueError when the round cannot carry one."""
     from . import calibration as CAL
     local = _ensure_prepped(round_key)
     dest = C.EXPERIMENTS / exp_id / 'live_variant'
     cal = CAL.build(round_key, local, TRUTH / round_key, SMAC3 / round_key / 'trials.jsonl', dest)
     prop = None
+    job = job or ('refinement' if rule_id is not None else None)
     if rule_id is not None:
-        prop, _taken = first_proposal(round_key, rule_id)
+        prop, _taken = first_proposal(round_key, rule_id, job, digest)
         if prop is None:
-            raise ValueError(f'{round_key}: {rule_id} has no proposal in agent.jsonl')
-    seeds = arm_seeds(round_key, rule_id, prop)
+            raise ValueError(f'{round_key}: {rule_id} has no {job} proposal')
+    if job == 'seeds' and rule_id is None:                 # a seed NULL pair: two fresh searches from the same randoms
+        seeds = {'base': [], 'with': [], 'random': {'base': SEED_STARTS, 'with': SEED_STARTS},
+                 'meta': {'starts': SEED_STARTS, 'null': 'seeds'}}
+    elif job == 'seeds':
+        seeds = seed_arm_seeds(round_key, rule_id, prop)
+    else:
+        seeds = arm_seeds(round_key, rule_id, prop)
     null = rule_id is None
     crit = ({'metric': 'null_pair_measured', 'accept_at_least': 1.0, 'reject_below': 1.0, 'min_scored': 20} if null else
             {'metric': 'pair_gain', 'accept_at_least': float(threshold), 'reject_below': float(threshold),
@@ -327,6 +385,7 @@ def build_plan(round_key, digest, exp_id, rule_id=None, rule=None, threshold=Non
         'replay': {'rule': rule_id, 'prop': prop, 'version_ts': version_ts(rule) if rule else None,
                    'arm_hours': ARM_HOURS,
                    'threshold': threshold, 'winner_score': float(digest['winner_score']),
+                   'job': job, 'random': seeds.get('random') or {'base': 0, 'with': 0},
                    'seeds': {'base': seeds['base'], 'with': seeds['with']}, 'meta': seeds['meta'],
                    'records_path': str(records_path) if records_path else None},
         'resources': {'hours': ARM_HOURS + 0.3, 'inflight': 24, 'evals': 20000, 'cpu_threads': 24, 'ram_gb': 48},
@@ -336,8 +395,11 @@ def build_plan(round_key, digest, exp_id, rule_id=None, rule=None, threshold=Non
                                'pairs)', 'an arm fails its instrument check', 'an arm scores fewer than 20 configs']),
         'expected': ({'pair_gain': 0.0, 'note': 'identical arms: any difference is noise'} if null else
                      {'pair_gain': [float(threshold), None],
-                      'note': 'the rule\'s first proposal of the round, added to what the live search knew then, '
-                              'closes the gap to the winner by more than the noise'}),
+                      'note': ('a NEW search started from the rule\'s seeds (at the live share, random for the rest) '
+                               'climbs closer to the winner than one started from random configs alone, by more than '
+                               'the noise' if job == 'seeds' else
+                               'the rule\'s first ' + str(job) + ' proposal of the round, added to what the live search '
+                               'knew then, closes the gap to the winner by more than the noise')}),
         'author': 'replay-queue (code)', 'follow_ups_left': 0,
     }
 
@@ -364,51 +426,66 @@ def next_plan(store, controller, rules_path=None, digests_dir=None, records_path
            for e in store.list_experiments(active_only=True)):
         return None
     recs = read_records(records_path)
-    thr = noise_threshold(recs)
+    thrs = {'known': noise_threshold(recs, 'known'), 'seeds': noise_threshold(recs, 'seeds')}
     digests = Path(digests_dir or C.SA_HOME / 'knowledge' / 'rounds')
     skips = _skips()
-    if thr is None:
-        nulls_done = {r['round_key'] for r in recs if r.get('null')}
+    for kind in ('known', 'seeds'):                      # the noise of each pair type is measured before it judges
+        if thrs[kind] is not None:
+            continue
+        nulls_done = {r['round_key'] for r in recs if r.get('null') and
+                      ('seeds' if r.get('job') == 'seeds' else 'known') == kind}
         for p in sorted(digests.glob('round_*.json'), key=lambda p: p.stat().st_mtime, reverse=True)[:40]:
             try:
                 d = json.loads(p.read_text())
             except Exception:                                            # noqa: BLE001
                 continue
             k = d.get('round_key')
-            xid = f'XNULL_{(k or "")[6:14]}'
+            xid = f'XNULL{"S" if kind == "seeds" else ""}_{(k or "")[6:14]}'
             if (not k or k in nulls_done or d.get('winner_score') is None or store.get(xid) or xid in skips
                     or not (TRUTH / k / 'truth.vcf.gz').exists() or not (SMAC3 / k / 'agent.jsonl').exists()):
                 continue
             try:
-                plan = build_plan(k, d, xid, records_path=records_path)
+                plan = build_plan(k, d, xid, records_path=records_path, job='seeds' if kind == 'seeds' else None)
             except Exception as e:                                       # noqa: BLE001
                 _skip(xid, e)
                 continue
-            controller.submit(f'NULL replay pair on {k}: how far apart do two identical arms land (the noise floor)?',
+            what = ('two fresh searches from the same random starts' if kind == 'seeds' else
+                    'two identical arms from what the live search knew')
+            controller.submit(f'NULL replay pair ({kind}) on {k}: how far apart do {what} land (the noise floor)?',
                               plan, mode='CONFIRMATION', exp_id=xid)
-            return xid, 'null pair'
-        return None
+            return xid, f'null pair ({kind})'
+        return None                                      # no round can carry the missing null pair yet
     try:
         rules = json.loads(Path(rules_path or RULES).read_text())['rules']
     except Exception:                                                    # noqa: BLE001
         return None
-    due = [(0 if r.get('status') != 'proven' else 1, rid) for rid, r in rules.items()
-           if (r.get('replay') or {}).get('due') and r.get('status') != 'retired']
-    for _p, rid in sorted(due):
+    due = []
+    for rid, r in rules.items():
+        if r.get('status') == 'retired':
+            continue
+        for job, jr in (r.get('jobs') or {}).items():
+            if job in JOBS and (jr.get('replay') or {}).get('due'):
+                due.append((0 if jr.get('status') != 'proven' else 1, rid, job))
+    for _p, rid, job in sorted(due):
+        thr = thrs['seeds' if job == 'seeds' else 'known']
         r = rules[rid]
         vt = version_ts(r)
-        done = {x['round_key'] for x in recs if x.get('rule') == rid and x.get('rule_version_ts') == vt}
-        for k, d in eligible_rounds(rid, r, digests_dir=digests, done=done):
-            xid = f'XRP_{rid}_{k[6:14]}_{(vt or "")[5:16].replace("-", "").replace(":", "").replace("T", "")}'
+        done = {x['round_key'] for x in recs if x.get('rule') == rid and x.get('rule_version_ts') == vt
+                and (x.get('job') or 'refinement') == job}
+        for k, d in eligible_rounds(rid, r, digests_dir=digests, done=done, job=job):
+            xid = (f'XRP_{rid}_{job[0]}_{k[6:14]}_'
+                   f'{(vt or "")[5:16].replace("-", "").replace(":", "").replace("T", "")}')
             if store.get(xid) or xid in skips:
                 continue
             try:
-                plan = build_plan(k, d, xid, rid, r, thr, records_path=records_path)
+                plan = build_plan(k, d, xid, rid, r, thr, records_path=records_path, job=job)
             except Exception as e:                                       # noqa: BLE001
                 _skip(xid, e)
                 continue
-            controller.submit(f'REPLAY PAIR {rid} on {k}: does its first proposal, added to what the live search knew '
-                              f'then, close the gap to the winner by more than the noise ({thr:.3f})?',
+            q = ('does a new search from its seeds climb closer to the winner than one from random starts'
+                 if job == 'seeds' else f'does its first {job} proposal, added to what the live search knew then, close '
+                 'the gap to the winner')
+            controller.submit(f'REPLAY PAIR {rid} [{job}] on {k}: {q} by more than the noise ({thr:.3f})?',
                               plan, mode='CONFIRMATION', exp_id=xid)
-            return xid, f'{rid} on {k}'
+            return xid, f'{rid} [{job}] on {k}'
     return None

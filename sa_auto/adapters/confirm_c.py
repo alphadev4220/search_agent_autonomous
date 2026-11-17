@@ -265,15 +265,15 @@ class DiscoveryCAdapter(ConfirmCAdapter):
 PAIR_SH = r"""#!/bin/bash
 set -u
 RD=/mnt/work/minos_worktree/inv_c
-NAME=$1; LIVE=$2; PUB=$3; CHROM=$4; HOURS=$5; PER_ARM=$6; TMO_ARM=$7
+NAME=$1; LIVE=$2; PUB=$3; CHROM=$4; HOURS=$5; PER_ARM=$6; TMO_ARM=$7; RAND_B=${8:-0}; RAND_W=${9:-0}
 cd $RD
 start_run() {  # name datadir seeds hours inflight extra-env...
   local n=$1 d=$2 sd=$3 h=$4 inf=$5; shift 5
   env INV_SKIP_SEEDS=1 INV_OBJ=score INV_EXTRA_SEEDS=$sd "$@" bash h/runh_sa.sh $n $CHROM $d $n $h $inf \
     | sed -n 's/^started \([0-9]*\)$/\1/p'
 }
-PB=$(start_run ${NAME}_base $LIVE seeds_${NAME}_base.json $HOURS $PER_ARM INV_SCORERS=4 TMO=$TMO_ARM)
-PW=$(start_run ${NAME}_with $LIVE seeds_${NAME}_with.json $HOURS $PER_ARM INV_SCORERS=4 TMO=$TMO_ARM)
+PB=$(start_run ${NAME}_base $LIVE seeds_${NAME}_base.json $HOURS $PER_ARM INV_SCORERS=4 TMO=$TMO_ARM INV_RANDOM_SEEDS=$RAND_B)
+PW=$(start_run ${NAME}_with $LIVE seeds_${NAME}_with.json $HOURS $PER_ARM INV_SCORERS=4 TMO=$TMO_ARM INV_RANDOM_SEEDS=$RAND_W)
 echo "$(date -u +%H:%M:%SZ) ARMS base ${PB:-none} with ${PW:-none}"
 if [ -z "$PB" ] || [ -z "$PW" ]; then kill -TERM $PB $PW 2>/dev/null; echo "ARM START FAILED"; exit 3; fi
 while kill -0 $PB 2>/dev/null || kill -0 $PW 2>/dev/null; do sleep 10; done
@@ -348,6 +348,7 @@ class ReplayPairCAdapter(ConfirmCAdapter):
         per_arm = max(2, int(plan['resources'].get('inflight', 24)) // 2)
         cmd = (f'cd {RD} && nohup setsid bash {live_dir}/pair_{name}.sh {name} {live_dir} {pub_dir} '
                f'{shlex.quote(cal["chrom"])} {hours} {per_arm} {int(hours * 3600 + 900)} '
+               f'{int((rp.get("random") or {}).get("base", 0))} {int((rp.get("random") or {}).get("with", 0))} '
                f'> {RD}/out/{name}_pair.txt 2>&1 < /dev/null & echo started $!')
         try:
             rc, out, err = self._ssh(cmd, timeout=self.timeout_s)
