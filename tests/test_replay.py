@@ -317,6 +317,6 @@ def test_queue_files_nulls_of_each_kind_then_due_jobs(store, gov, home, tmp_path
         for k in ('a', 'b'):
             f.write(json.dumps({'null': True, 'gain': 0.1, 'job': 'seeds', 'round_key': k}) + '\n')
     x = RP.next_plan(store, c, **kw)
-    assert built[-1][1:3] == ('r7', 'seeds')                       # the TRIAL job first (a candidate), then proven
+    assert built[-1][1:3] == ('r7', 'seeds')                       # restart seeds first (and a candidate)
     assert built[-1][3] == pytest.approx(0.15)                     # judged against the SEEDS noise floor
     assert x[0].startswith('XRP_r7_s_')

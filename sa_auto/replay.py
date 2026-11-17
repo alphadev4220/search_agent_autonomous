@@ -40,6 +40,7 @@ THR_MULT = 1.5                     # x the largest null |gain|
 
 # ---- the three jobs (Boris 2026-11-17 "ok"): each has its own record, status and replay test ------------------------
 JOBS = ('opening', 'refinement', 'seeds')
+JOB_ORDER = {'seeds': 0, 'opening': 1, 'refinement': 2}     # the replay queue's order of jobs
 #: restart-seed pairs run at 1/8 of the live start count: the live restart starts N = 384 configs, up to 256 of them the
 #: agent's seeds and the rest uniform random; on C an arm starts SEED_STARTS with the same agent share
 LIVE_STARTS, SEED_STARTS = 384, 48
@@ -471,8 +472,10 @@ def next_plan(store, controller, rules_path=None, digests_dir=None, records_path
             continue
         for job, jr in (r.get('jobs') or {}).items():
             if job in JOBS and (jr.get('replay') or {}).get('due'):
-                due.append((0 if jr.get('status') != 'proven' else 1, rid, job))
-    for _p, rid, job in sorted(due):
+                # RESTART SEEDS FIRST (Boris 2026-11-17 "okay"): the agent's one job whose predictions held (85% -> 78%)
+                # and whose seeds start the final search in 9 of 15 rounds; then candidates before rules proven earlier
+                due.append((JOB_ORDER.get(job, 9), 0 if jr.get('status') != 'proven' else 1, rid, job))
+    for _o, _p, rid, job in sorted(due):
         thr = thrs['seeds' if job == 'seeds' else 'known']
         r = rules[rid]
         vt = version_ts(r)
