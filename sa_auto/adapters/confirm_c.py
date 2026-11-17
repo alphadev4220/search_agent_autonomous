@@ -259,26 +259,69 @@ class DiscoveryCAdapter(ConfirmCAdapter):
         return {'state': 'registered', 'pid': e['pid']}
 
 
+#: the pair's remote job (bash, on C): both arms side by side on the LIVE variant, then -- only after both have picked
+#: on live scores -- the two picks scored on the PUBLISHED data directory (a seeds-only screen). The picks are made by
+#: pick_<name>.py from the arms' own rows (best live score, earliest on ties), so no published value reaches them.
+PAIR_SH = r"""#!/bin/bash
+set -u
+RD=/mnt/work/minos_worktree/inv_c
+NAME=$1; LIVE=$2; PUB=$3; CHROM=$4; HOURS=$5; PER_ARM=$6; TMO_ARM=$7
+cd $RD
+start_run() {  # name datadir seeds hours inflight extra-env...
+  local n=$1 d=$2 sd=$3 h=$4 inf=$5; shift 5
+  env INV_SKIP_SEEDS=1 INV_OBJ=score INV_EXTRA_SEEDS=$sd "$@" bash h/runh_sa.sh $n $CHROM $d $n $h $inf \
+    | sed -n 's/^started \([0-9]*\)$/\1/p'
+}
+PB=$(start_run ${NAME}_base $LIVE seeds_${NAME}_base.json $HOURS $PER_ARM INV_SCORERS=4 TMO=$TMO_ARM)
+PW=$(start_run ${NAME}_with $LIVE seeds_${NAME}_with.json $HOURS $PER_ARM INV_SCORERS=4 TMO=$TMO_ARM)
+echo "$(date -u +%H:%M:%SZ) ARMS base ${PB:-none} with ${PW:-none}"
+if [ -z "$PB" ] || [ -z "$PW" ]; then kill -TERM $PB $PW 2>/dev/null; echo "ARM START FAILED"; exit 3; fi
+while kill -0 $PB 2>/dev/null || kill -0 $PW 2>/dev/null; do sleep 10; done
+echo "$(date -u +%H:%M:%SZ) ARMS DONE"
+/mnt/work/venv/bin/python $LIVE/pick_${NAME}.py $RD/runs/${NAME}_base/runs.jsonl $RD/runs/${NAME}_with/runs.jsonl \
+  $PUB/seeds_${NAME}_screen.json $LIVE/picks_${NAME}.json || { echo "PICK FAILED"; exit 4; }
+PS=$(start_run ${NAME}_screen $PUB seeds_${NAME}_screen.json 0.5 2 INV_SCORERS=2 INV_SEEDS_ONLY=1 TMO=2400)
+echo "$(date -u +%H:%M:%SZ) SCREEN ${PS:-none}"
+[ -n "$PS" ] || { echo "SCREEN START FAILED"; exit 5; }
+while kill -0 $PS 2>/dev/null; do sleep 5; done
+echo "$(date -u +%H:%M:%SZ) PAIR DONE"
+"""
+
+PICK_PY = r"""import json, sys
+def pick(path):
+    rows = [json.loads(x) for x in open(path) if x.strip()]
+    ok = [r for r in rows if r.get('kind') == 'vcf' and r.get('score') is not None and r.get('src') != 'ours']
+    if not ok:
+        sys.exit('no scored search row in ' + path)
+    return max(ok, key=lambda r: (r['score'], -int(r.get('i') or 0)))
+b, w = pick(sys.argv[1]), pick(sys.argv[2])
+json.dump([{'params': b['params'], 'src': 'pick_base'}, {'params': w['params'], 'src': 'pick_with'}], open(sys.argv[3], 'w'))
+json.dump({'base': {'i': b.get('i'), 'live_score': b['score'], 'params': b['params']},
+           'with': {'i': w.get('i'), 'live_score': w['score'], 'params': w['params']}}, open(sys.argv[4], 'w'))
+print('picked', b['score'], w['score'])
+"""
+
+
 class ReplayPairCAdapter(ConfirmCAdapter):
-    """A REPLAY PAIR on C (replay.py): two arms of the harness on the round's live variant, started together and run
-    side by side for the same hours with half the in-flight share each, so both see the same C conditions. Arm names
-    sa_<rid>_base / sa_<rid>_with (runh_sa.sh accepts sa_* names); one registry line holds both pids. The stable remote
-    id is <rid>; reconciliation finds either arm's log or process."""
+    """A REPLAY PAIR on C (replay.py), one remote job per pair (PAIR_SH): arms sa_<rid>_base / sa_<rid>_with side by
+    side on the live variant for the same hours with half the in-flight share each, then sa_<rid>_screen scores the two
+    live picks on the published data directory. The job's log is out/sa_<rid>_pair.txt and its pid the registry's;
+    reconciliation finds that log or any of the three runs."""
     ARMS = ('base', 'with')
+    RUNS = ('base', 'with', 'screen')
 
     def identities(self, plan):
         ids = super().identities(plan)
-        ids.update(adapter='replay_pair_c', arms=list(self.ARMS))
+        ids.update(adapter='replay_pair_c', arms=list(self.ARMS), screen='published data directory, seeds-only')
         return ids
 
     def lookup(self, rid):
         e = self._entry(rid)
         if e:
-            return {'state': 'registered', 'pids': e.get('pids')}
-        names = [f'sa_{rid}_{a}' for a in self.ARMS]
-        chk = '; '.join(f'test -f {RD}/out/{n}.txt && echo OUT; pgrep -f "{proc_pattern(n)} " >/dev/null && echo PROC'
-                        for n in names)
-        rc, out, _ = self._ssh(chk + '; true')
+            return {'state': 'registered', 'pid': e.get('pid')}
+        chk = [f'test -f {RD}/out/sa_{rid}_pair.txt && echo OUT'] + \
+              [f'pgrep -f "{proc_pattern(f"sa_{rid}_{a}")} " >/dev/null && echo PROC' for a in self.RUNS]
+        rc, out, _ = self._ssh('; '.join(chk) + '; true')
         if 'OUT' in out or 'PROC' in out:
             return {'state': 'unregistered', 'evidence': out.split()}
         return None
@@ -289,84 +332,88 @@ class ReplayPairCAdapter(ConfirmCAdapter):
         prior = self.lookup(rid)
         if prior:
             return prior
-        cal = plan['calibration']
+        cal, rp = plan['calibration'], plan['replay']
         local_variant = Path(plan['local_variant'])
-        ddir = self.prep(plan, local_variant)
-        hours = float(plan['resources']['hours'])
-        per_arm = max(2, int(plan['resources'].get('inflight', 24)) // 2)
-        pids = {}
+        live_dir = self.prep(plan, local_variant)
+        pub_dir = f'{RD}/data/{cal["tag"]}'
+        name = f'sa_{rid}'
+        stage = local_variant.parent / 'pair_files'
+        stage.mkdir(parents=True, exist_ok=True)
         for arm in self.ARMS:
-            name = f'sa_{rid}_{arm}'
-            seeds = local_variant.parent / f'seeds_{name}.json'
-            seeds.write_text(json.dumps(plan['replay']['seeds'][arm]))
-            self._rsync(str(seeds), f'{HOST}:{ddir}/seeds_{name}.json')
-            env = {'INV_SKIP_SEEDS': '1', 'INV_OBJ': 'score', 'INV_SCORERS': '4', 'INV_EXTRA_SEEDS': f'seeds_{name}.json'}
-            envs = ' '.join(f'{k}={shlex.quote(v)}' for k, v in env.items())
-            cmd = (f'cd {RD} && {envs} TMO={int(hours * 3600 + 900)} bash h/runh_sa.sh {name} '
-                   f'{shlex.quote(cal["chrom"])} {ddir} {name} {hours} {per_arm}')
-            try:
-                rc, out, err = self._ssh(cmd, timeout=self.timeout_s)
-            except subprocess.TimeoutExpired as e:
-                raise LaunchUncertain(f'start of {arm} timed out: {e}') from e
-            m = re.search(r'started (\d+)', out)
-            if rc != 0 or not m:
-                for p in pids.values():                       # never leave one arm running alone
-                    self._ssh(f'kill -TERM {int(p)} 2>/dev/null; true')
-                raise AdapterRefused(f'the {arm} arm failed to start: {(out + err).strip()[:300]}')
-            pids[arm] = int(m.group(1))
-        e = {'remote_id': rid, 'names': {a: f'sa_{rid}_{a}' for a in self.ARMS}, 'pids': pids, 'pid': pids['base'],
-             'data_dir': ddir, 'start_utc': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
-             'exp_id': plan.get('exp_id'), 'per_arm_inflight': per_arm}
+            (stage / f'seeds_{name}_{arm}.json').write_text(json.dumps(rp['seeds'][arm]))
+        (stage / f'pick_{name}.py').write_text(PICK_PY)
+        (stage / f'pair_{name}.sh').write_text(PAIR_SH)
+        self._rsync(str(stage).rstrip('/') + '/', f'{HOST}:{live_dir}/')
+        hours = float(rp.get('arm_hours') or plan['resources']['hours'])
+        per_arm = max(2, int(plan['resources'].get('inflight', 24)) // 2)
+        cmd = (f'cd {RD} && nohup setsid bash {live_dir}/pair_{name}.sh {name} {live_dir} {pub_dir} '
+               f'{shlex.quote(cal["chrom"])} {hours} {per_arm} {int(hours * 3600 + 900)} '
+               f'> {RD}/out/{name}_pair.txt 2>&1 < /dev/null & echo started $!')
+        try:
+            rc, out, err = self._ssh(cmd, timeout=self.timeout_s)
+        except subprocess.TimeoutExpired as e:
+            raise LaunchUncertain(f'start timed out: {e}') from e
+        m = re.search(r'started (\d+)', out)
+        if rc != 0 or not m:
+            again = self.lookup(rid)
+            if again:
+                return again
+            raise AdapterRefused(f'the pair job failed to start: {(out + err).strip()[:300]}')
+        e = {'remote_id': rid, 'name': name, 'pid': int(m.group(1)), 'data_dir': live_dir, 'published_dir': pub_dir,
+             'start_utc': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), 'exp_id': plan.get('exp_id'),
+             'per_arm_inflight': per_arm, 'arm_hours': hours}
         C.STATE.mkdir(parents=True, exist_ok=True)
         with open(self.reg, 'a') as f:
             f.write(json.dumps(e) + '\n')
-        return {'state': 'registered', 'pids': pids}
+        return {'state': 'registered', 'pid': e['pid']}
 
     def status(self, rid):
+        name = f'sa_{rid}'
         e = self._entry(rid)
-        alive = []
-        for arm in self.ARMS:
-            name = f'sa_{rid}_{arm}'
-            if e and (e.get('pids') or {}).get(arm):
-                rc, out, _ = self._ssh(f'ps -p {int(e["pids"][arm])} -o args= 2>/dev/null')
-                if rc == 0 and name in out:
-                    alive.append(arm)
-            else:
-                rc, out, _ = self._ssh(f'pgrep -f "{proc_pattern(name)} " >/dev/null && echo PROC; true')
-                if 'PROC' in out:
-                    alive.append(arm)
-        if not e and not alive and self.lookup(rid) is None:
-            return {'state': 'missing', 'use': {}, 'detail': 'no registry line, no process, no log'}
+        if e:
+            rc, out, _ = self._ssh(f'ps -p {int(e["pid"])} -o args= 2>/dev/null')
+            alive = rc == 0 and name in out
+        else:
+            if self.lookup(rid) is None:
+                return {'state': 'missing', 'use': {}, 'detail': 'no registry line, no job, no log'}
+            rc, out, _ = self._ssh(f'pgrep -f "{proc_pattern(f"pair_{name}.sh")}" >/dev/null && echo PROC; true')
+            alive = 'PROC' in out
+        rc, tail, _ = self._ssh(f'tail -n 4 {RD}/out/{name}_pair.txt 2>/dev/null; true')
         start = time.mktime(time.strptime(e['start_utc'], '%Y-%m-%dT%H:%M:%SZ')) - time.timezone if e else None
         use = {'elapsed_h': (time.time() - start) / 3600.0} if start else {}
         if alive:
-            return {'state': 'running', 'use': use, 'detail': f'arms running: {alive}'}
-        rc, tail, _ = self._ssh('; '.join(f'tail -n 2 {RD}/out/sa_{rid}_{a}.txt 2>/dev/null' for a in self.ARMS) + '; true')
-        return {'state': 'finished', 'use': use, 'detail': (tail or '').strip()[-300:]}
+            return {'state': 'running', 'use': use, 'detail': (tail or '').strip().splitlines()[-1:]}
+        done = 'PAIR DONE' in (tail or '')
+        return {'state': 'finished' if done else 'failed', 'use': use, 'detail': (tail or '').strip()[-300:]}
 
     def stop(self, rid):
         if not rid.startswith('au_'):
             raise AdapterRefused('stop() only ends this system\'s own runs')
         e = self._entry(rid)
-        for arm, pid in ((e or {}).get('pids') or {}).items():
-            self._ssh(f'ps -p {int(pid)} -o args= | grep -q "sa_{rid}_{arm}" && kill -TERM {int(pid)}; true')
+        kills = [f'ps -p {int(e["pid"])} -o args= | grep -q "sa_{rid}" && kill -TERM {int(e["pid"])}'] if e else []
+        kills += [f'pkill -TERM -f "{proc_pattern(f"sa_{rid}_{a}")} "' for a in self.RUNS]
+        self._ssh('; '.join(kills) + '; true')
 
     def fetch(self, rid, dest):
         dest = Path(dest)
         got = {}
-        for arm in self.ARMS:
-            name = f'sa_{rid}_{arm}'
-            d = dest / arm
-            d.mkdir(parents=True, exist_ok=True)
+        e = self._entry(rid) or {}
+        items = [(f'{HOST}:{RD}/out/sa_{rid}_pair.txt', dest / 'pair.txt', 'pair.txt')]
+        if e.get('data_dir'):
+            items.append((f'{HOST}:{e["data_dir"]}/picks_sa_{rid}.json', dest / 'picks.json', 'picks.json'))
+        for run in self.RUNS:
+            name = f'sa_{rid}_{run}'
             for remote, local in ((f'{HOST}:{RD}/out/{name}.txt', 'harness.txt'),
                                   (f'{HOST}:{RD}/runs/{name}/runs.jsonl', 'runs.jsonl'),
                                   (f'{HOST}:{RD}/runs/{name}/summary.json', 'summary.json')):
-                t = d / local
-                if not t.exists():
-                    try:
-                        self._rsync(remote, str(t) + '.part')
-                        Path(str(t) + '.part').rename(t)
-                    except AdapterRefused:
-                        continue
-                got[f'{arm}/{local}'] = str(t)
+                items.append((remote, dest / run / local, f'{run}/{local}'))
+        for remote, t, key in items:
+            t.parent.mkdir(parents=True, exist_ok=True)
+            if not t.exists():
+                try:
+                    self._rsync(remote, str(t) + '.part')
+                    Path(str(t) + '.part').rename(t)
+                except AdapterRefused:
+                    continue
+            got[key] = str(t)
         return got

@@ -6,8 +6,10 @@ side by side (same start time, same hours, same in-flight share, same RNG seed),
     base  the live search's knowledge at the moment the rule's first proposal of the round was taken: the top
           BASE_K distinct scored live configs finished before it (the then-champion included)
     with  base + that proposal's configs, exactly as the live miner evaluated them
-Only after both choices is each final scored on the PUBLISHED key (recovered == published is required, so the class
-counts carry over and only T changes). gain = published(with) - published(base); the gap to the winner is reported.
+Only after both choices are the two picks scored on the PUBLISHED key: a seeds-only screen of the two configs on the
+round's published data directory (the recovered key is not the published one record for record -- its mutations file is
+the whole insertion pool, and a few truth records differ -- so the class counts cannot be carried over).
+gain = published(with) - published(base); the gap to the winner is reported.
 A NULL pair (rule None) runs base against base: the spread of null gains is the noise a real gain must clear.
 
 "A round it never saw": the round started after the rule's current version was written (its creation or last edit),
@@ -150,52 +152,78 @@ def eligible_rounds(rule_id, rule, digests_dir=None, done=()):
 
 
 # ---- evidence ------------------------------------------------------------------------------------------------------
-def _arm(files, prefix, cal, scorer_path):
-    f = {n[len(prefix):]: p for n, p in files.items() if n.startswith(prefix)}
-    ev = EV.validate_c_result(f, cal['live_T'], scorer_path=scorer_path, mode='CONFIRMATION')
-    rows = [json.loads(x) for x in open(f['runs.jsonl']) if x.strip()]
-    search = [r for r in rows if r.get('kind') == 'vcf' and r.get('score') is not None and r.get('src') != 'ours']
-    ch = choose_final(search)
-    if ch is None:
-        return ev, None
-    rfp = float(ch['prof'].get('region_fp_snp', 0)) + float(ch['prof'].get('region_fp_indel', 0))
-    pub = scoring.components(ch['cc'], rfp, cal['published_T'], path=scorer_path)['score']
-    return ev, {'live_score': float(ch['score']), 'published_score': pub,
-                'config_hash': EV.config_hash(ch['params']), 'src': ch.get('src'), 'params': ch['params']}
+def _same_params(a, b):
+    if set(a) != set(b):
+        return False
+    for k, v in a.items():
+        w = b[k]
+        if isinstance(v, (int, float)) and isinstance(w, (int, float)) and not isinstance(v, bool):
+            if not math.isclose(float(v), float(w), rel_tol=1e-9, abs_tol=1e-12):
+                return False
+        elif v != w:
+            return False
+    return True
+
+
+def _rows(path):
+    return [json.loads(x) for x in open(path) if x.strip()]
 
 
 def validate_pair(files, plan, scorer_path=None):
-    """files: {'base/<name>': path, 'with/<name>': path}. The pair's evidence; raises like validate_c_result."""
+    """files: {'base/..', 'with/..', 'screen/..' (runs.jsonl, summary.json, harness.txt), 'picks.json', 'pair.txt'}.
+    Each arm is validated at the LIVE T and its pick re-derived from its own rows (it must equal the pick C made); the
+    screen is validated at the PUBLISHED T and gives each pick's published score. Raises like validate_c_result."""
     cal, rp = plan['calibration'], plan['replay']
-    if not cal.get('recovered_equals_published'):
-        raise EV.InvalidEvidence('recovered key != published key on this round: the class counts do not carry over')
-    eb, fb = _arm(files, 'base/', cal, scorer_path)
-    ew, fw = _arm(files, 'with/', cal, scorer_path)
-    if fb is None or fw is None:
-        raise EV.InvalidEvidence('an arm scored no search row')
+    sub = lambda pre: {n[len(pre):]: q for n, q in files.items() if n.startswith(pre)}
+    ev, picks = {}, {}
+    for arm in ('base', 'with'):
+        ev[arm] = EV.validate_c_result(sub(f'{arm}/'), cal['live_T'], scorer_path=scorer_path, mode='CONFIRMATION')
+        search = [r for r in _rows(sub(f'{arm}/')['runs.jsonl'])
+                  if r.get('kind') == 'vcf' and r.get('score') is not None and r.get('src') != 'ours']
+        picks[arm] = choose_final(search)
+        if picks[arm] is None:
+            raise EV.InvalidEvidence(f'the {arm} arm scored no search row')
+    if 'picks.json' in files and Path(files['picks.json']).exists():
+        made = json.loads(Path(files['picks.json']).read_text())
+        for arm in ('base', 'with'):
+            if not _same_params(made[arm]['params'], picks[arm]['params']):
+                raise EV.InvalidEvidence(f'the {arm} pick C made differs from the best live row of its own arm')
+    ev['screen'] = EV.validate_c_result(sub('screen/'), cal['published_T'], scorer_path=scorer_path,
+                                        mode='CONFIRMATION')
+    scr = [r for r in _rows(sub('screen/')['runs.jsonl']) if r.get('kind') == 'vcf' and r.get('score') is not None]
+    out_arms = {}
     win = float(rp['winner_score'])
-    gain = fw['published_score'] - fb['published_score']
-    out = {'mode': 'CONFIRMATION', 'deployable': False, 'kind': 'replay_pair',
-           'label': 'replay pair: both arms chose on LIVE scores; their choices then scored on the published key',
-           'rule': rp.get('rule'), 'prop': rp.get('prop'), 'round_key': plan['round_key'], 'null': rp.get('rule') is None,
-           'arms': {'base': dict(fb, gap_to_winner=win - fb['published_score'], rows=eb['rows'], scored=eb['scored'],
-                                 failed=eb['failed'], minutes=eb['costs']['minutes']),
-                    'with': dict(fw, gap_to_winner=win - fw['published_score'], rows=ew['rows'], scored=ew['scored'],
-                                 failed=ew['failed'], minutes=ew['costs']['minutes'])},
-           'pair_gain': gain, 'live_gain': fw['live_score'] - fb['live_score'], 'winner_score': win,
-           'null_pair_measured': 1.0 if rp.get('rule') is None else None,
-           # the comparison's baseline is the base arm; both arms passed their own INSTRUMENT check (our live
-           # submission re-made exactly at the live T) or validate_c_result would have raised
-           'baseline': {'arm': 'base', 'published_score': fb['published_score'], 'live_score': fb['live_score'],
-                        'instrument': 'OK (both arms)'},
-           'threshold': rp.get('threshold'), 'seeds_meta': rp.get('meta'),
-           'scorer_sha256': eb.get('scorer_sha256'), 'targets': cal['live_T'], 'published_T': cal['published_T'],
-           'artifacts': dict({f'base/{k}': v for k, v in eb['artifacts'].items()},
-                             **{f'with/{k}': v for k, v in ew['artifacts'].items()}),
-           'scored': eb['scored'] + ew['scored'], 'rows': eb['rows'] + ew['rows'], 'failed': eb['failed'] + ew['failed'],
-           'costs': {k: (eb['costs'].get(k) or 0) + (ew['costs'].get(k) or 0)
-                     for k in ('engine_s_scored', 'engine_s_failed', 'wall_s_all', 'evaluations')}}
-    return out
+    for arm in ('base', 'with'):
+        hit = next((r for r in scr if _same_params(r['params'], picks[arm]['params'])), None)
+        if hit is None:
+            raise EV.InvalidEvidence(f'the screen has no scored row for the {arm} pick')
+        out_arms[arm] = {'live_score': float(picks[arm]['score']), 'published_score': float(hit['score']),
+                         'gap_to_winner': win - float(hit['score']), 'config_hash': EV.config_hash(picks[arm]['params']),
+                         'src': picks[arm].get('src'), 'params': picks[arm]['params'],
+                         'rows': ev[arm]['rows'], 'scored': ev[arm]['scored'], 'failed': ev[arm]['failed'],
+                         'minutes': ev[arm]['costs']['minutes']}
+    gain = out_arms['with']['published_score'] - out_arms['base']['published_score']
+    arts = {}
+    for k in ('base', 'with', 'screen'):
+        arts.update({f'{k}/{n}': v for n, v in ev[k]['artifacts'].items()})
+    return {'mode': 'CONFIRMATION', 'deployable': False, 'kind': 'replay_pair',
+            'label': 'replay pair: both arms chose on LIVE scores; only their two picks were then scored on the '
+                     'published key (seeds-only screen)',
+            'rule': rp.get('rule'), 'prop': rp.get('prop'), 'round_key': plan['round_key'], 'null': rp.get('rule') is None,
+            'arms': out_arms, 'pair_gain': gain,
+            'live_gain': out_arms['with']['live_score'] - out_arms['base']['live_score'], 'winner_score': win,
+            'null_pair_measured': 1.0 if rp.get('rule') is None else None,
+            # the comparison's baseline is the base arm; every run passed its INSTRUMENT check (our submission re-made
+            # exactly: at the live T on the variant, at the published T in the screen) or validation would have raised
+            'baseline': {'arm': 'base', 'published_score': out_arms['base']['published_score'],
+                         'live_score': out_arms['base']['live_score'], 'instrument': 'OK (both arms and the screen)'},
+            'threshold': rp.get('threshold'), 'seeds_meta': rp.get('meta'),
+            'scorer_sha256': ev['base'].get('scorer_sha256'), 'targets': cal['live_T'], 'published_T': cal['published_T'],
+            'artifacts': arts,
+            'scored': ev['base']['scored'] + ev['with']['scored'], 'rows': ev['base']['rows'] + ev['with']['rows'],
+            'failed': ev['base']['failed'] + ev['with']['failed'],
+            'costs': {k: sum((ev[a]['costs'].get(k) or 0) for a in ('base', 'with', 'screen'))
+                      for k in ('engine_s_scored', 'engine_s_failed', 'wall_s_all', 'evaluations')}}
 
 
 # ---- the record the agent reads -----------------------------------------------------------------------------------
@@ -265,20 +293,6 @@ RULES = C.SA_HOME / 'knowledge' / 'rules.json'
 SKIPS = C.STATE / 'replay_skips.json'
 
 
-def _records_of(path):
-    import gzip
-    with gzip.open(path, 'rt') as f:
-        return [ln for ln in f if not ln.startswith('#')]
-
-
-def recovered_equals_published(variant_dir, published_dir):
-    for f in ('truth.vcf.gz', 'mutations.vcf.gz'):
-        a, b = Path(variant_dir) / 'pub' / f, Path(published_dir) / 'pub' / f
-        if not (a.exists() and b.exists()) or _records_of(a) != _records_of(b):
-            return False
-    return True
-
-
 def _ensure_prepped(round_key):
     tag = f'sa_{round_key[6:14]}'
     local = C.CTESTS / 'data' / tag
@@ -297,9 +311,6 @@ def build_plan(round_key, digest, exp_id, rule_id=None, rule=None, threshold=Non
     local = _ensure_prepped(round_key)
     dest = C.EXPERIMENTS / exp_id / 'live_variant'
     cal = CAL.build(round_key, local, TRUTH / round_key, SMAC3 / round_key / 'trials.jsonl', dest)
-    cal['recovered_equals_published'] = recovered_equals_published(dest, local)
-    if not cal['recovered_equals_published']:
-        raise ValueError(f'{round_key}: recovered key != published key')
     prop = None
     if rule_id is not None:
         prop, _taken = first_proposal(round_key, rule_id)
@@ -314,10 +325,11 @@ def build_plan(round_key, digest, exp_id, rule_id=None, rule=None, threshold=Non
         'kind': 'replay_pair', 'round_key': round_key, 'adapter': 'replay_pair_c', 'mode': 'CONFIRMATION',
         'role': 'replay', 'calibration': cal, 'local_variant': str(dest),
         'replay': {'rule': rule_id, 'prop': prop, 'version_ts': version_ts(rule) if rule else None,
+                   'arm_hours': ARM_HOURS,
                    'threshold': threshold, 'winner_score': float(digest['winner_score']),
                    'seeds': {'base': seeds['base'], 'with': seeds['with']}, 'meta': seeds['meta'],
                    'records_path': str(records_path) if records_path else None},
-        'resources': {'hours': ARM_HOURS, 'inflight': 24, 'evals': 20000, 'cpu_threads': 24, 'ram_gb': 48},
+        'resources': {'hours': ARM_HOURS + 0.3, 'inflight': 24, 'evals': 20000, 'cpu_threads': 24, 'ram_gb': 48},
         'criteria': crit,
         'reject_conditions': (['the arms differ only by run-to-run noise: this pair MEASURES that noise'] if null else
                               [f'published(with) - published(base) < {threshold} (the noise threshold from the null '

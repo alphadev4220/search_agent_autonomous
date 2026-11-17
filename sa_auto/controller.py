@@ -47,8 +47,6 @@ def validate_plan(plan):
     if plan.get('kind') == 'replay_pair':
         if plan.get('mode') != 'CONFIRMATION' or not plan.get('calibration') or not plan.get('replay'):
             return 'a replay_pair plan is CONFIRMATION with its calibration (live variant) and replay blocks'
-        if not plan['calibration'].get('recovered_equals_published'):
-            return 'a replay pair needs a round whose recovered key equals the published key'
     return None
 
 

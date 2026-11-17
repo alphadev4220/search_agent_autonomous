@@ -93,37 +93,61 @@ LIVE_T, PUB_T = 400.0, 380.0
 
 
 class FakePair(FakeAdapter):
-    """Two arms from the same synthetic run; 'with' also holds one clearly better row (120 fewer region false calls
-    than our own row), scored at the live T, with its summary's max_score kept consistent."""
+    """Two arms from the same synthetic run ('with' also holds one clearly better row, 120 fewer region false calls than
+    our own row, at the live T) and the screen: our row and the two live picks scored at the PUBLISHED T."""
 
     def fetch(self, rid, dest):
-        got = {}
+        from sa_auto.confirm import choose_final
+        dest = Path(dest)
+        got, picks, ours = {}, {}, None
         for arm in ('base', 'with'):
-            files = super().fetch(rid, Path(dest) / arm)
-            if arm == 'with':
-                rp = Path(files['runs.jsonl'])
-                rows = [json.loads(x) for x in rp.read_text().splitlines() if x.strip()]
-                if not any(r.get('src') == 'better' for r in rows):
-                    o = rows[0]
-                    rfp = o['prof']['region_fp_snp'] + o['prof']['region_fp_indel'] - 120.0
-                    comp = scoring.components(o['cc'], rfp, self.t, path=self.scorer_path)
-                    rows.append(dict(o, src='better', i=len(rows) + 1, score=comp['score'], core=comp['core'],
-                                     prof={'region_fp_snp': rfp * 0.48, 'region_fp_indel': rfp * 0.52}))
-                    rp.write_text('\n'.join(json.dumps(r, sort_keys=True) for r in rows) + '\n')
-                    sp = Path(files['summary.json'])
-                    sm = json.loads(sp.read_text())
-                    sm['runs']['runs'] = len(rows)
-                    sm['max_score'] = max(r['score'] for r in rows if r.get('src') != 'ours' and r.get('score') is not None)
-                    sp.write_text(json.dumps(sm))
-            for n, p in files.items():
-                got[f'{arm}/{n}'] = p
+            files = super().fetch(rid, dest / arm)
+            rp = Path(files['runs.jsonl'])
+            rows = [json.loads(x) for x in rp.read_text().splitlines() if x.strip()]
+            for r in rows:                          # one config per row (the synthetic params collide; real ones do not)
+                r['params'] = dict(r['params'], row=r['i'])
+            rp.write_text('\n'.join(json.dumps(r, sort_keys=True) for r in rows) + '\n')
+            if arm == 'with' and not any(r.get('src') == 'better' for r in rows):
+                o = rows[0]
+                rfp = o['prof']['region_fp_snp'] + o['prof']['region_fp_indel'] - 120.0
+                comp = scoring.components(o['cc'], rfp, self.t, path=self.scorer_path)
+                rows.append(dict(o, src='better', i=len(rows) + 1, score=comp['score'], core=comp['core'],
+                                 params=dict(o['params'], row=len(rows) + 1),
+                                 prof={'region_fp_snp': rfp * 0.48, 'region_fp_indel': rfp * 0.52}))
+                rp.write_text('\n'.join(json.dumps(r, sort_keys=True) for r in rows) + '\n')
+                sp = Path(files['summary.json'])
+                sm = json.loads(sp.read_text())
+                sm['runs']['runs'] = len(rows)
+                sm['max_score'] = max(r['score'] for r in rows if r.get('src') != 'ours' and r.get('score') is not None)
+                sp.write_text(json.dumps(sm))
+            ours = rows[0]
+            picks[arm] = choose_final([r for r in rows if r.get('src') != 'ours' and r.get('kind') == 'vcf'])
+            got.update({f'{arm}/{n}': q for n, q in files.items()})
+
+        def at_pub(r, src, i):
+            rfp = r['prof']['region_fp_snp'] + r['prof']['region_fp_indel']
+            c = scoring.components(r['cc'], rfp, PUB_T, path=self.scorer_path)
+            return dict(r, src=src, i=i, score=c['score'], core=c['core'])
+        scr = [at_pub(ours, 'ours', 1), at_pub(picks['base'], 'pick_base', 2), at_pub(picks['with'], 'pick_with', 3)]
+        sd = dest / 'screen'
+        sd.mkdir(parents=True, exist_ok=True)
+        (sd / 'runs.jsonl').write_text('\n'.join(json.dumps(r, sort_keys=True) for r in scr) + '\n')
+        (sd / 'summary.json').write_text(json.dumps({'runs': {'runs': 3}, 'minutes': 0.1,
+                                                     'max_score': max(r['score'] for r in scr[1:])}))
+        (sd / 'harness.txt').write_text(f'## INSTRUMENT OK: our config -> score {scr[0]["score"]}\n## END runs\n')
+        got.update({f'screen/{n}': str(sd / n) for n in ('runs.jsonl', 'summary.json', 'harness.txt')})
+        pk = dest / 'picks.json'
+        if not pk.exists():
+            pk.write_text(json.dumps({a: {'params': picks[a]['params'], 'live_score': picks[a]['score']}
+                                      for a in ('base', 'with')}))
+        got['picks.json'] = str(pk)
         return got
 
 
 def _pair_plan(tmp_path, rule='r7', thr=0.02):
     return {'kind': 'replay_pair', 'round_key': 'round_' + 'ab' * 8, 'adapter': 'fake', 'mode': 'CONFIRMATION',
             'role': 'replay', 'resources': {'hours': 0.5, 'evals': 1000, 'cpu_threads': 8, 'ram_gb': 16},
-            'calibration': {'live_T': LIVE_T, 'published_T': PUB_T, 'recovered_equals_published': True},
+            'calibration': {'live_T': LIVE_T, 'published_T': PUB_T},
             'replay': {'rule': rule, 'prop': 'p0002', 'version_ts': 'T1', 'threshold': thr, 'winner_score': 90.0,
                        'seeds': {'base': [], 'with': []}, 'meta': {},
                        'records_path': str(tmp_path / 'replays.jsonl')},
@@ -148,9 +172,12 @@ def test_validate_pair_scores_live_choice_on_published_T(home, tmp_path):
         assert ev['arms'][arm]['gap_to_winner'] == pytest.approx(90.0 - pub)
     assert ev['pair_gain'] == pytest.approx(ev['arms']['with']['published_score'] - ev['arms']['base']['published_score'])
     assert ev['pair_gain'] > 0                                                # the shifted arm is better
-    bad = dict(plan, calibration=dict(plan['calibration'], recovered_equals_published=False))
-    with pytest.raises(Exception):
-        RP.validate_pair(files, bad, scorer_path=SCORER)
+    # the pick C made must be its arm's best live row: a pick that differs is refused
+    pk = json.loads(Path(files['picks.json']).read_text())
+    pk['with']['params'] = dict(pk['with']['params'], min_pruning=99)
+    Path(files['picks.json']).write_text(json.dumps(pk))
+    with pytest.raises(Exception, match='pick C made'):
+        RP.validate_pair(files, plan, scorer_path=SCORER)
 
 
 def test_controller_books_pairs_on_the_replay_record(store, gov, home, tmp_path):
@@ -179,8 +206,8 @@ def test_replay_plan_validation():
     from sa_auto.controller import validate_plan
     p = fake_plan(kind='replay_pair', mode='CONFIRMATION')
     assert 'replay_pair' in validate_plan(p)
-    p.update(calibration={'recovered_equals_published': False}, replay={'rule': 'r7'})
-    assert 'recovered key equals' in validate_plan(p)
+    p.update(calibration={'live_T': 1.0}, replay={'rule': 'r7'})
+    assert validate_plan(p) is None
 
 
 def test_record_counts_a_gain_only_when_accepted(tmp_path):
