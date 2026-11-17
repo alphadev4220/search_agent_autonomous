@@ -44,6 +44,8 @@ def validate_plan(plan):
         return 'plan.mode must be DISCOVERY, CONFIRMATION, REPLAY or CALIBRATION'
     if plan.get('mode') == 'CALIBRATION' and (plan.get('kind') != 'calibration' or not plan.get('calibration')):
         return 'a CALIBRATION plan needs kind calibration and its calibration block (calibration.build)'
+    if plan.get('kind') == 'coverage' and (plan.get('mode') != 'DISCOVERY' or not plan.get('areas')):
+        return 'a coverage plan is DISCOVERY with its areas (coverage.build_plan)'
     if plan.get('kind') == 'replay_pair':
         if plan.get('mode') != 'CONFIRMATION' or not plan.get('calibration') or not plan.get('replay'):
             return 'a replay_pair plan is CONFIRMATION with its calibration (live variant) and replay blocks'
@@ -292,6 +294,9 @@ class Controller:
                 elif rec['plan'].get('kind') == 'replay_pair':
                     from . import replay as RP
                     ev = RP.validate_pair(files, rec['plan'], scorer_path=self.scorer_path)
+                elif rec['plan'].get('kind') == 'coverage':
+                    from . import coverage as CV
+                    ev = CV.validate(files, rec['plan'], scorer_path=self.scorer_path)
                 else:
                     ev = EV.validate_c_result(files, self.targets_of(exp), scorer_path=self.scorer_path,
                                               mode=rec['plan'].get('mode', 'DISCOVERY'),
@@ -369,6 +374,10 @@ class Controller:
 
     def _next_action(self, exp, dec):
         plan = exp['rec']['plan']
+        if plan.get('kind') == 'coverage':
+            return {'action': 'record_coverage', 'why': f'{dec}: '
+                    + ('a config inside our own areas reached the winner' if dec in ('ACCEPT', 'CONFIRM') else
+                       'nothing inside our own areas reached the winner' if dec == 'REJECT' else 'inconclusive')}
         if plan.get('kind') == 'replay_pair':
             # a pair is one measurement: its outcome goes to the agent's replay record; the next pair is chosen by
             # the replay queue (replay.next_plan), never spawned from this one

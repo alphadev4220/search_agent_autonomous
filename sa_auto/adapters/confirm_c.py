@@ -425,3 +425,146 @@ class ReplayPairCAdapter(ConfirmCAdapter):
                     continue
             got[key] = str(t)
         return got
+
+
+#: the coverage job (bash, on C): one harness run per area on the PUBLISHED data directory, side by side, each started by
+#: its own launcher (cov_<name>_a<i>.sh: the area's bounds / categories / seeds / random draws), then waited for
+COVER_SH = r"""#!/bin/bash
+set -u
+RD=/mnt/work/minos_worktree/inv_c
+NAME=$1; PUB=$2; N=$3
+cd $RD || exit 3
+PIDS=""
+for i in $(seq 0 $((N - 1))); do
+  P=$(bash $PUB/cov_${NAME}_a$i.sh | sed -n 's/^started \([0-9]*\)$/\1/p')
+  echo "$(date -u +%H:%M:%SZ) AREA $i ${P:-none}"
+  if [ -z "$P" ]; then kill -TERM $PIDS 2>/dev/null; echo "AREA START FAILED"; exit 3; fi
+  PIDS="$PIDS $P"
+done
+for p in $PIDS; do while kill -0 $p 2>/dev/null; do sleep 10; done; done
+echo "$(date -u +%H:%M:%SZ) COVER DONE"
+"""
+
+
+class CoverageCAdapter(ConfirmCAdapter):
+    """The COVERAGE TEST on C (coverage.py): every promising area of one revealed round searched side by side on the
+    round's PUBLISHED data directory (DISCOVERY), one harness run per area (sa_<rid>_a<i>), one job per experiment
+    (log out/sa_<rid>_cover.txt, pid in our registry). Reconciliation finds the job's log or any area run."""
+
+    def identities(self, plan):
+        ids = super().identities(plan)
+        ids.update(adapter='coverage_c', truth='PUBLISHED key (discovery only)', areas=len(plan.get('areas') or ()))
+        return ids
+
+    def _runs(self, rid, plan=None, n=None):
+        n = n if n is not None else len((plan or {}).get('areas') or ())
+        return [f'sa_{rid}_a{i}' for i in range(n)]
+
+    def lookup(self, rid):
+        e = self._entry(rid)
+        if e:
+            return {'state': 'registered', 'pid': e.get('pid')}
+        rc, out, _ = self._ssh(f'test -f {RD}/out/sa_{rid}_cover.txt && echo OUT; '
+                               f'pgrep -f "{proc_pattern(f"sa_{rid}_a0")} " >/dev/null && echo PROC; true')
+        if 'OUT' in out or 'PROC' in out:
+            return {'state': 'unregistered', 'evidence': out.split()}
+        return None
+
+    def launch(self, rid, plan):
+        if plan.get('kind') != 'coverage' or plan.get('mode') != 'DISCOVERY':
+            raise AdapterRefused('coverage_c runs coverage DISCOVERY plans only')
+        prior = self.lookup(rid)
+        if prior:
+            return prior
+        pub = DiscoveryCAdapter.prep(self, plan)            # the round's published data directory (prepped if needed)
+        name = f'sa_{rid}'
+        areas = plan['areas']
+        per = max(2, int(plan['resources'].get('inflight', 24)) // max(1, len(areas)))
+        hours = float(plan.get('run_hours') or plan['resources']['hours'])
+        stage = C.EXPERIMENTS / plan['exp_id'] / 'cover_files'
+        stage.mkdir(parents=True, exist_ok=True)
+        for i, a in enumerate(areas):
+            run = f'{name}_a{i}'
+            (stage / f'seeds_{run}.json').write_text(json.dumps(a['seeds']))
+            env = {'INV_SKIP_SEEDS': '1', 'INV_OBJ': 'score', 'INV_SCORERS': '2', 'INV_EXTRA_SEEDS': f'seeds_{run}.json',
+                   'INV_RANDOM_SEEDS': str(int(plan.get('random_per_area') or 0)),
+                   'INV_BOUNDS': json.dumps(a['box']), 'INV_CATS': json.dumps(a['cats']),
+                   'TMO': str(int(hours * 3600 + 900))}
+            envs = ' '.join(f'{k}={shlex.quote(v)}' for k, v in env.items())
+            (stage / f'cov_{name}_a{i}.sh').write_text(
+                f'cd {RD} || exit 3\n{envs} bash h/runh_sa.sh {run} {shlex.quote(plan["chrom"])} {pub} {run} {hours} {per}\n')
+        (stage / f'cover_{name}.sh').write_text(COVER_SH)
+        self._rsync(str(stage).rstrip('/') + '/', f'{HOST}:{pub}/')
+        cmd = (f'cd {RD} || exit 3; nohup setsid bash {pub}/cover_{name}.sh {name} {pub} {len(areas)} '
+               f'> {RD}/out/{name}_cover.txt 2>&1 < /dev/null & echo started $!')
+        try:
+            rc, out, err = self._ssh(cmd, timeout=self.timeout_s)
+        except subprocess.TimeoutExpired as e:
+            raise LaunchUncertain(f'start timed out: {e}') from e
+        m = re.search(r'started (\d+)', out)
+        if rc != 0 or not m:
+            again = self.lookup(rid)
+            if again:
+                return again
+            raise AdapterRefused(f'the coverage job failed to start: {(out + err).strip()[:300]}')
+        e = {'remote_id': rid, 'name': name, 'pid': int(m.group(1)), 'data_dir': pub, 'areas': len(areas),
+             'start_utc': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), 'exp_id': plan.get('exp_id'),
+             'per_area_inflight': per, 'hours': hours}
+        C.STATE.mkdir(parents=True, exist_ok=True)
+        with open(self.reg, 'a') as f:
+            f.write(json.dumps(e) + '\n')
+        return {'state': 'registered', 'pid': e['pid']}
+
+    def status(self, rid):
+        name = f'sa_{rid}'
+        e = self._entry(rid)
+        if e:
+            rc, out, _ = self._ssh(f'ps -p {int(e["pid"])} -o args= 2>/dev/null')
+            alive = rc == 0 and name in out
+        else:
+            if self.lookup(rid) is None:
+                return {'state': 'missing', 'use': {}, 'detail': 'no registry line, no job, no log'}
+            rc, out, _ = self._ssh(f'pgrep -f "{proc_pattern(f"cover_{name}.sh")}" >/dev/null && echo PROC; true')
+            alive = 'PROC' in out
+        rc, tail, _ = self._ssh(f'tail -n 4 {RD}/out/{name}_cover.txt 2>/dev/null; true')
+        start = time.mktime(time.strptime(e['start_utc'], '%Y-%m-%dT%H:%M:%SZ')) - time.timezone if e else None
+        use = {'elapsed_h': (time.time() - start) / 3600.0} if start else {}
+        if alive:
+            return {'state': 'running', 'use': use, 'detail': (tail or '').strip().splitlines()[-1:]}
+        return {'state': 'finished' if 'COVER DONE' in (tail or '') else 'failed', 'use': use,
+                'detail': (tail or '').strip()[-300:]}
+
+    def stop(self, rid):
+        if not rid.startswith('au_'):
+            raise AdapterRefused('stop() only ends this system\'s own runs')
+        e = self._entry(rid)
+        n = int((e or {}).get('areas') or 8)
+        kills = ([f'ps -p {int(e["pid"])} -o args= | grep -q "sa_{rid}" && kill -TERM {int(e["pid"])}'] if e else
+                 [f'pkill -TERM -f "{proc_pattern(f"cover_sa_{rid}.sh")}"'])
+        kills += [f'pkill -TERM -f "{proc_pattern(r)} "' for r in self._runs(rid, n=n)]
+        self._ssh('; '.join(kills) + '; true')
+
+    def fetch(self, rid, dest):
+        dest = Path(dest)
+        e = self._entry(rid) or {}
+        n = int(e.get('areas') or 0)
+        if not n:                                     # no registry line: count the area logs on C
+            rc, out, _ = self._ssh(f'ls {RD}/out/ 2>/dev/null | grep -c "^sa_{rid}_a[0-9]*\\.txt$"; true')
+            n = int((out.strip() or '0').splitlines()[-1])
+        got = {}
+        items = [(f'{HOST}:{RD}/out/sa_{rid}_cover.txt', dest / 'cover.txt', 'cover.txt')]
+        for i, run in enumerate(self._runs(rid, n=n)):
+            for remote, local in ((f'{HOST}:{RD}/out/{run}.txt', 'harness.txt'),
+                                  (f'{HOST}:{RD}/runs/{run}/runs.jsonl', 'runs.jsonl'),
+                                  (f'{HOST}:{RD}/runs/{run}/summary.json', 'summary.json')):
+                items.append((remote, dest / f'a{i}' / local, f'a{i}/{local}'))
+        for remote, t, key in items:
+            t.parent.mkdir(parents=True, exist_ok=True)
+            if not t.exists():
+                try:
+                    self._rsync(remote, str(t) + '.part')
+                    Path(str(t) + '.part').rename(t)
+                except AdapterRefused:
+                    continue
+            got[key] = str(t)
+        return got

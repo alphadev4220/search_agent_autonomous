@@ -8,7 +8,7 @@ import time
 import traceback
 
 from . import config as C
-from .adapters.confirm_c import ConfirmCAdapter, DiscoveryCAdapter, ReplayPairCAdapter
+from .adapters.confirm_c import ConfirmCAdapter, CoverageCAdapter, DiscoveryCAdapter, ReplayPairCAdapter
 from . import replay
 from . import intake
 from .adapters.ctest import CTestAdapter
@@ -31,7 +31,7 @@ def main(period_s=60):
         say(f'not starting: active={C.is_active()} profile problems={gov.problems}')
         return 2
     ctl = Controller(st, gov, {'confirm_c': ConfirmCAdapter(), 'discovery_c': DiscoveryCAdapter(), 'ctest': CTestAdapter(),
-                               'replay_pair_c': ReplayPairCAdapter()},
+                               'replay_pair_c': ReplayPairCAdapter(), 'coverage_c': CoverageCAdapter()},
                      sessions=Sessions('claude', governor=gov), owner=f'sa-auto-controller:{id(st)}')
     say(f'started; profile {gov.profile.get("approval_ref")}')
     while not (C.STATE / 'STOP_CONTROLLER').exists() and C.is_active():

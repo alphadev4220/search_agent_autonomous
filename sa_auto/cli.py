@@ -39,6 +39,8 @@ def main(argv=None):
     s = sp.add_parser('calibrate', help='submit a CALIBRATION experiment for revealed round(s) (live-only instrument)')
     s.add_argument('round_keys', nargs='+')
     s.add_argument('--suffix', default='', help='a new experiment id for a round calibrated before (e.g. after a fix)')
+    s = sp.add_parser('coverage', help='queue the coverage test (Boris 11-17) on revealed rounds')
+    s.add_argument('round_keys', nargs='+')
     s = sp.add_parser('request', help='the search agent files a C experiment request (validated, then queued)')
     s.add_argument('file')
     a = ap.parse_args(argv)
@@ -85,6 +87,23 @@ def main(argv=None):
         print(f'QUEUED {req["request_id"]}: {plan["objective"]} on {plan["round_key"]}, {plan["resources"]["hours"]} h, '
               f'{plan["resources"]["inflight"]} in flight; it runs when C is free (one experiment at a time) and is '
               'reviewed by an independent Opus session')
+    elif a.cmd == 'coverage':
+        from .controller import Controller
+        from . import coverage as CV
+        ctl = Controller(st, gov, adapters={})
+        for k in a.round_keys:
+            exp_id = f'XCOV_{k[6:14]}'
+            if st.get(exp_id):
+                print(exp_id, 'exists:', st.get(exp_id)['state'])
+                continue
+            plan = CV.build_plan(k, exp_id)
+            x = ctl.submit(f'COVERAGE {k}: does any config inside our own {len(plan["areas"])} promising areas reach '
+                           f'the winner\'s published {plan["winner_score"]:.4f} when searched densely (ours '
+                           f'{plan["ours_published"]})?', plan, mode='DISCOVERY', exp_id=exp_id)
+            print(x, 'PLANNED:', len(plan['areas']), 'areas, centres',
+                  [round(ar['centre_score'], 3) for ar in plan['areas']], 'members',
+                  [ar['n_members'] for ar in plan['areas']], 'winner', plan['winner_score'], 'ours',
+                  plan['ours_published'])
     elif a.cmd == 'calibrate':
         from .controller import Controller
         from . import calibration as CAL

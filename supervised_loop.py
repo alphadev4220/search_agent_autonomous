@@ -3,7 +3,7 @@ here. Same work as run_controller.py: intake, the replay queue (one pair at a ti
 import sys
 import time
 from sa_auto import intake, replay
-from sa_auto.adapters.confirm_c import ConfirmCAdapter, DiscoveryCAdapter, ReplayPairCAdapter
+from sa_auto.adapters.confirm_c import ConfirmCAdapter, CoverageCAdapter, DiscoveryCAdapter, ReplayPairCAdapter
 from sa_auto.adapters.ctest import CTestAdapter
 from sa_auto.controller import Controller
 from sa_auto.governor import Governor
@@ -13,7 +13,7 @@ from sa_auto.store import Store
 limit_s = float(sys.argv[1]) if len(sys.argv) > 1 else 6900
 st = Store(); gov = Governor(st)
 ctl = Controller(st, gov, {'confirm_c': ConfirmCAdapter(), 'discovery_c': DiscoveryCAdapter(), 'ctest': CTestAdapter(),
-                           'replay_pair_c': ReplayPairCAdapter()},
+                           'replay_pair_c': ReplayPairCAdapter(), 'coverage_c': CoverageCAdapter()},
                  sessions=Sessions('claude', governor=gov), owner=f'supervised-main-session:{int(time.time())}')
 t_end = time.time() + limit_s
 last = None
