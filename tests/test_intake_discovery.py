@@ -15,6 +15,17 @@ PROFILE = {'limits': {'c_max_hours_per_experiment': 1.5, 'c_max_cpu_threads': 24
                       'c_max_ram_gb': 48}}
 
 
+@pytest.fixture(autouse=True)
+def _cap_tests_on(monkeypatch):
+    monkeypatch.setattr(intake, 'CAP_TESTS_ALLOWED', True)         # the machinery below; off by default (Boris 11-17)
+
+
+def test_reachability_tests_are_refused_by_default(monkeypatch):
+    monkeypatch.setattr(intake, 'CAP_TESTS_ALLOWED', False)
+    plan, why = intake.validate_request(_req(), PROFILE)
+    assert plan is None and 'not run' in why and 'coverage test' in why
+
+
 def _req(**kw):
     r = {'request_id': 'R179a7', 'round_key': 'round_c33b09991611eeb2', 'question': 'cap on c33b',
          'objective': {'kind': 'cap', 'rs': 292, 'ri': 423, 'target_core': 0.89047},

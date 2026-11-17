@@ -34,6 +34,10 @@ def inbox_dir():
     return d
 
 
+#: the agent's reachability tests at the winner's caps (Boris 2026-11-17 ~04:05Z: "such test isn't needed") -- off;
+#: the machinery stays for its tests and for a later decision
+CAP_TESTS_ALLOWED = False
+
 def validate_request(req, profile):
     """(plan, None) or (None, why)."""
     lim = (profile or {}).get('limits') or {}
@@ -45,6 +49,13 @@ def validate_request(req, profile):
     if not str(req.get('question') or '').strip():
         return None, 'a question is required'
     ob = req.get('objective') or {}
+    if ob.get('kind') == 'cap' and not CAP_TESTS_ALLOWED:
+        # Boris 2026-11-17 ~04:05Z: "such test isn't needed" -- a reachability test at the winner's caps searches the
+        # area our live search already covered (we submitted the best of everything evaluated); the coverage test
+        # (sa_auto coverage.py: our own promising areas, densely, on the published key, 4 rounds) answers it
+        return None, ('cap / reachability tests are not run (Boris 2026-11-17: they repeat the area the live search '
+                      'already covered; the coverage test answers "is it inside our areas"). File C requests only for '
+                      'what neither the coverage test nor the replays answer.')
     if ob.get('kind') not in ('cap', 'score'):
         return None, 'objective.kind must be cap or score'
     if ob['kind'] == 'cap' and not all(isinstance(ob.get(k), (int, float)) for k in ('rs', 'ri')):
