@@ -42,6 +42,7 @@ def main(argv=None):
     s = sp.add_parser('coverage', help='queue the coverage test (Boris 11-17) on revealed rounds')
     s.add_argument('round_keys', nargs='+')
     s.add_argument('--suffix', default='')
+    s.add_argument('--hours', type=float, default=None, help='search hours per run (Boris 11-17: 4)')
     s = sp.add_parser('request', help='the search agent files a C experiment request (validated, then queued)')
     s.add_argument('file')
     a = ap.parse_args(argv)
@@ -97,7 +98,7 @@ def main(argv=None):
             if st.get(exp_id):
                 print(exp_id, 'exists:', st.get(exp_id)['state'])
                 continue
-            plan = CV.build_plan(k, exp_id)
+            plan = (CV.build_plan(k, exp_id, hours=a.hours) if a.hours else CV.build_plan(k, exp_id))
             x = ctl.submit(f'COVERAGE {k}: does any config inside our own {len(plan["areas"])} promising areas reach '
                            f'the winner\'s published {plan["winner_score"]:.4f} when searched densely (ours '
                            f'{plan["ours_published"]})?', plan, mode='DISCOVERY', exp_id=exp_id)

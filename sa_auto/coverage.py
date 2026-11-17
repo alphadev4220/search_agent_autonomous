@@ -165,7 +165,10 @@ def build_plan(round_key, exp_id, hours=HOURS, inflight=24):
                   for a in areas],
         'area_info': {k: v for k, v in info.items() if k != 'axes'},
         'random_per_area': RANDOM_PER_AREA,
-        'resources': {'hours': hours + 0.25, 'inflight': inflight, 'evals': 20000, 'cpu_threads': 24, 'ram_gb': 48},
+        # the reservation: the run's hours + a quarter hour for startup / fetch, never above the C harness ceiling of
+        # 4 h (the governor allows 10% over a reservation before a stop, which covers a 4-h run's finish)
+        'resources': {'hours': min(hours + 0.25, 4.0), 'inflight': inflight,
+                      'evals': 60000 if hours > 2 else 20000, 'cpu_threads': 24, 'ram_gb': 48},
         'run_hours': hours,
         'criteria': {'metric': 'best_minus_winner', 'accept_at_least': 0.0, 'reject_below': 0.0, 'min_scored': 50},
         'reject_conditions': ['no config inside our own promising areas reaches the winner\'s published score',
