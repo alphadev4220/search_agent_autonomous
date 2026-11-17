@@ -297,6 +297,9 @@ class Controller:
                 elif rec['plan'].get('kind') == 'coverage':
                     from . import coverage as CV
                     ev = CV.validate(files, rec['plan'], scorer_path=self.scorer_path)
+                elif rec['plan'].get('kind') == 'field_match':
+                    from . import fieldmatch as FM
+                    ev = FM.validate(files, rec['plan'], scorer_path=self.scorer_path)
                 else:
                     ev = EV.validate_c_result(files, self.targets_of(exp), scorer_path=self.scorer_path,
                                               mode=rec['plan'].get('mode', 'DISCOVERY'),
@@ -374,6 +377,11 @@ class Controller:
 
     def _next_action(self, exp, dec):
         plan = exp['rec']['plan']
+        if plan.get('kind') == 'field_match':
+            return {'action': 'record_field_match', 'why': f'{dec}: '
+                    + ('a config reproduces the winner\'s call set: seed material for this round type'
+                       if dec in ('ACCEPT', 'CONFIRM') else 'no exact match at this density' if dec == 'REJECT'
+                       else 'inconclusive')}
         if plan.get('kind') == 'coverage':
             return {'action': 'record_coverage', 'why': f'{dec}: '
                     + ('a config inside our own areas reached the winner' if dec in ('ACCEPT', 'CONFIRM') else

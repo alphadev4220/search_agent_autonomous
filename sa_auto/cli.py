@@ -43,6 +43,9 @@ def main(argv=None):
     s.add_argument('round_keys', nargs='+')
     s.add_argument('--suffix', default='')
     s.add_argument('--hours', type=float, default=None, help='search hours per run (Boris 11-17: 4)')
+    s = sp.add_parser('fieldmatch', help='queue the field-match search (Boris 11-17 option 1) on revealed rounds')
+    s.add_argument('round_keys', nargs='+')
+    s.add_argument('--hours', type=float, default=None)
     s = sp.add_parser('request', help='the search agent files a C experiment request (validated, then queued)')
     s.add_argument('file')
     a = ap.parse_args(argv)
@@ -106,6 +109,21 @@ def main(argv=None):
                   [round(ar['centre_score'], 3) for ar in plan['areas']], 'members',
                   [ar['n_members'] for ar in plan['areas']], 'winner', plan['winner_score'], 'ours',
                   plan['ours_published'])
+    elif a.cmd == 'fieldmatch':
+        from .controller import Controller
+        from . import fieldmatch as FM
+        ctl = Controller(st, gov, adapters={})
+        for k in a.round_keys:
+            exp_id = f'XFM_{k[6:14]}'
+            if st.get(exp_id):
+                print(exp_id, 'exists:', st.get(exp_id)['state'])
+                continue
+            plan = FM.build_plan(k, exp_id, hours=a.hours) if a.hours else FM.build_plan(k, exp_id)
+            x = ctl.submit(f'FIELD MATCH {k}: does a config in the full space reproduce the winner\'s published call set '
+                           f'(score {plan["winner_score"]:.4f}, first submitted {plan["winner_submitted_at"]})?', plan,
+                           mode='DISCOVERY', exp_id=exp_id)
+            print(x, 'PLANNED: winner', plan['winner_score'], 'first at', plan['winner_submitted_at'], 'ours',
+                  plan['ours_published'], 'hours', plan['resources']['hours'])
     elif a.cmd == 'calibrate':
         from .controller import Controller
         from . import calibration as CAL

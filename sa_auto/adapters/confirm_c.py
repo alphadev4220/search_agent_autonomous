@@ -202,7 +202,16 @@ class DiscoveryCAdapter(ConfirmCAdapter):
         ob = plan.get('objective_spec') or {'kind': 'score'}
         inflight = int(plan['resources'].get('inflight', 24))
         env = {'INV_SKIP_SEEDS': '1', 'INV_MULTI': '1', 'INV_SCORERS': str(max(4, min(12, inflight // 2)))}
-        if ob['kind'] == 'cap':
+        if ob['kind'] == 'match':
+            # FIELD MATCH (Boris 11-17, option 1): the harness's own default objective -- the distance to the WINNER's
+            # published call set (h/sa_search.py loss_to, TM = the field's best); its default starts (our live + DB
+            # configs + 200 uniform random) unless the plan skips them; INV_MULTI only when asked
+            env = {'INV_SCORERS': str(max(4, min(12, inflight // 2)))}
+            if ob.get('multi'):
+                env['INV_MULTI'] = '1'
+            if plan.get('skip_default_seeds'):
+                env['INV_SKIP_SEEDS'] = '1'
+        elif ob['kind'] == 'cap':
             env.update(INV_OBJ='cap', INV_CAP_RS=str(float(ob['rs'])), INV_CAP_RI=str(float(ob['ri'])),
                        INV_CAP_LAMBDA=str(float(ob.get('lambda', 0.1))))
         else:
