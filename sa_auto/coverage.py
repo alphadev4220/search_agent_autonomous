@@ -36,6 +36,9 @@ SOFT_AXES = ('heterozygosity', 'indel_heterozygosity', 'contamination_fraction_t
 #: the live miner's own caps that the round's stored bounds do not show (padding 0-40 in every producer since 10-25;
 #: the base-quality axes' upper limit 40 from meta.json axis_upper)
 EFFECTIVE = {'assembly_region_padding': (0, 40)}
+#: the categorical axes the C harness searches (h/sa_search.py CATS); every other one is FIXED there
+#: (dont_use_soft_clipped_bases False) and naming it in INV_CATS crashes the run at its start (11-17 04:02Z)
+HARNESS_CATS = ('pcr_indel_model', 'recover_all_dangling_branches')
 
 
 def axes_of(meta):
@@ -122,6 +125,8 @@ def find_areas(round_key, max_areas=MAX_AREAS):
             if cv is None:
                 continue
             if d['kind'] == 'cat' or isinstance(cv, (bool, str)):
+                if x not in HARNESS_CATS:
+                    continue
                 vals = sorted({m['params'].get(x) for m in a['members'][:200] if m['params'].get(x) is not None} | {cv},
                               key=str)
                 cats[x] = vals

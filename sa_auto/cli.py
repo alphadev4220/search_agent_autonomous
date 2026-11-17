@@ -41,6 +41,7 @@ def main(argv=None):
     s.add_argument('--suffix', default='', help='a new experiment id for a round calibrated before (e.g. after a fix)')
     s = sp.add_parser('coverage', help='queue the coverage test (Boris 11-17) on revealed rounds')
     s.add_argument('round_keys', nargs='+')
+    s.add_argument('--suffix', default='')
     s = sp.add_parser('request', help='the search agent files a C experiment request (validated, then queued)')
     s.add_argument('file')
     a = ap.parse_args(argv)
@@ -92,7 +93,7 @@ def main(argv=None):
         from . import coverage as CV
         ctl = Controller(st, gov, adapters={})
         for k in a.round_keys:
-            exp_id = f'XCOV_{k[6:14]}'
+            exp_id = f'XCOV{a.suffix}_{k[6:14]}'
             if st.get(exp_id):
                 print(exp_id, 'exists:', st.get(exp_id)['state'])
                 continue

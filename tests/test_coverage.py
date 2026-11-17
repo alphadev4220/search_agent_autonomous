@@ -55,6 +55,7 @@ def test_areas_are_distinct_promising_and_boxed(tmp_path, monkeypatch):
     assert a['n_members'] == 60 and b['n_members'] == 13          # the low row is 3 axes from B: same area, a member
     # padding uses the live cap 0-40: +-12.5% of 40 = 5 around 13
     assert a['box']['assembly_region_padding'] == [8, 18] and a['cats']['pcr_indel_model'] == ['AGGRESSIVE']
+    assert set(a['cats']) <= set(CV.HARNESS_CATS)                 # nothing the harness keeps fixed
     lo, hi = a['box']['active_probability_threshold']
     assert lo < 0.02 < hi and hi <= 0.05
     assert len(a['seeds']) == CV.SEEDS_PER_AREA and a['seeds'][0]['params'] == a['centre']
