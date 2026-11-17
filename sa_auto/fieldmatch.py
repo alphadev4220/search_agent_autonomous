@@ -15,8 +15,12 @@ from pathlib import Path
 from . import evidence as EV
 from .replay import _ensure_prepped
 
-RANDOM = 200
+RANDOM = 400
 HOURS = 1.5
+LIVE_SEEDS = 50
+#: the harness's DEFAULT starts read data/<tag>/seeds_live.json + seeds_db.json, which `sa_ctest.py prep` does not write
+#: (11:26Z XFM_d6dd0732 crashed on it): field-match plans skip them and bring their own -- the round's top live configs
+#: plus uniform draws over the full space
 _END = re.compile(r'END runs (\d+) minutes ([\d.]+) match (True|False) best L ([\d.eE+-]+)')
 
 
@@ -27,9 +31,19 @@ def build_plan(round_key, exp_id, hours=HOURS, inflight=24, random=RANDOM):
     win = max(field, key=lambda f: f['m']['advanced_score'])
     if win.get('sub') == rj.get('our_sub'):
         raise ValueError(f'{round_key}: we won this round')
+    from .replay import SMAC3, _done_rows
+    seen, seeds = set(), []
+    for r in sorted((r for r in _done_rows(SMAC3 / round_key / 'trials.jsonl')
+                     if r.get('score') is not None and not r.get('failed')), key=lambda r: -float(r['score'])):
+        if r['config_id'] not in seen:
+            seen.add(r['config_id'])
+            seeds.append({'params': r['params'], 'src': 'live_top'})
+            if len(seeds) >= LIVE_SEEDS:
+                break
     return {
         'kind': 'field_match', 'round_key': round_key, 'adapter': 'discovery_c', 'mode': 'DISCOVERY',
         'role': 'diagnostic', 'objective_spec': {'kind': 'match'}, 'random': random, 'chrom': rj['chrom'],
+        'skip_default_seeds': True, 'seeds': seeds,
         'published_T': float(rj['t_true']), 'winner_score': float(win['m']['advanced_score']),
         'winner_profile': {k: win['m'].get(k) for k in ('tp_snp', 'fn_snp', 'fp_snp', 'tp_indel', 'fn_indel', 'fp_indel',
                                                          'region_fp_snp', 'region_fp_indel', 'titv_query_snp',

@@ -114,7 +114,7 @@ def main(argv=None):
         from . import fieldmatch as FM
         ctl = Controller(st, gov, adapters={})
         for k in a.round_keys:
-            exp_id = f'XFM_{k[6:14]}'
+            exp_id = f'XFM2_{k[6:14]}'
             if st.get(exp_id):
                 print(exp_id, 'exists:', st.get(exp_id)['state'])
                 continue
