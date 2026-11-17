@@ -345,10 +345,16 @@ SKIPS = C.STATE / 'replay_skips.json'
 
 
 def _ensure_prepped(round_key):
+    """The round's published data directory, prepped by the agent's own tool: round.json on A (prep keeps no key here)
+    and data/sa_<hash8>/{prep.json, bam/, pub/truth.vcf.gz} on C. Prep runs only when one of them is missing."""
+    import subprocess
+    from .adapters.ctest import HOST, RD, SSH_OPTS
     tag = f'sa_{round_key[6:14]}'
     local = C.CTESTS / 'data' / tag
-    if not (local / 'round.json').exists() or not (local / 'pub' / 'truth.vcf.gz').exists():
-        import subprocess
+    on_c = subprocess.run(['ssh'] + SSH_OPTS + [HOST, f'test -f {RD}/data/{tag}/prep.json && test -d {RD}/data/{tag}/bam '
+                                                     f'&& test -f {RD}/data/{tag}/pub/truth.vcf.gz && echo OK; true'],
+                          capture_output=True, text=True, timeout=60).stdout
+    if not (local / 'round.json').exists() or 'OK' not in on_c:
         r = subprocess.run(['/mnt/work/venv/bin/python', str(C.SA_CTEST), 'prep', round_key], capture_output=True,
                            text=True, timeout=1800)
         if r.returncode != 0 or 'PREPPED' not in (r.stdout + r.stderr):
