@@ -15,6 +15,8 @@ round_report.py). margin > 0: an outright win; 0: a tie; < 0: a loss, its size h
 import hashlib
 import json
 import os
+import re
+import subprocess
 import time
 import urllib.parse
 import urllib.request
@@ -27,6 +29,7 @@ MANIFESTS = Path(os.environ.get('SA_POLICY_MANIFESTS') or '/mnt/work/miner_impro
 SMAC3 = Path(os.environ.get('SA_POLICY_SMAC3') or '/mnt/work/minos/smac3')
 REVEALS = Path(os.environ.get('SA_POLICY_REVEALS') or '/mnt/work/minos/reveals/manifest.jsonl')
 API = os.environ.get('SA_POLICY_API') or 'https://api.theminos.ai'
+MINER_LOG = Path(os.environ.get('SA_POLICY_MINER_LOG') or '/root/.pm2/logs/minos-miner-out.log')
 OURS = {'5GE7LUosU7Ro7mCZxTAmDwSmjQAnBJcTaMEs41bNXGTa2Ega': 'apollo',
         '5EP7RNpqmyeEfTnXH1DZ3gzaBz6Ry73TUcwmFs7BtAB58suo': 'miracle'}
 #: the settings that make the search policy (the rest of the process environment is recorded by its hash only)
@@ -163,6 +166,54 @@ def ancestry(round_key):
     return {'opening': opening, 'staged': staged, 'family': family}
 
 
+# ---- what we posted (the miner log: every early-submit post, the round end's action) ----------------------------------
+R_ON = re.compile(r'\[early-submit\] on for round (\S+?):? ')
+R_POST = re.compile(r'\[early-submit\] #(\d+) (accepted|replaced) at minute ([\d.]+) \(([^)]+)\): champion (\w+), '
+                    r'local ([\d.]+)')
+R_END_POST = re.compile(r'\[early-submit\] #(\d+) replaced at the round end \(([^)]+)\): local ([\d.]+)')
+R_END_CHAMP = re.compile(r'\[early-submit\] round end: the final config \(champion (\w+), local ([\d.]+)\)')
+R_END_KEEP = re.compile(r'\[early-submit\] round end: keeping ')
+
+
+def early_posts(round_id, lines=None):
+    """-> {'posts': [{'n', 'kind', 'minute', 'at', 'config', 'local'}], 'round_end': 'kept'|'replaced'|None,
+    'final': the last post (the one the platform keeps)} from the miner log's early-submit lines of this round."""
+    key = str(round_id)[:16]
+    if lines is None:
+        try:
+            out = subprocess.run(['grep', '-a', '-F', '[early-submit]', str(MINER_LOG)], capture_output=True, text=True,
+                                 timeout=120, errors='replace')
+            lines = out.stdout.splitlines()
+        except (OSError, subprocess.SubprocessError):
+            lines = []
+    posts, end, inside, champ = [], None, False, None
+    for ln in lines:
+        m = R_ON.search(ln)
+        if m:
+            inside = m.group(1).rstrip(':')[:16] == key
+            continue
+        if not inside:
+            continue
+        m = R_POST.search(ln)
+        if m:
+            posts.append({'n': int(m.group(1)), 'kind': m.group(2), 'minute': float(m.group(3)), 'at': m.group(4),
+                          'config': m.group(5), 'local': float(m.group(6))})
+            continue
+        m = R_END_CHAMP.search(ln)
+        if m:
+            champ = (m.group(1), float(m.group(2)))
+            continue
+        m = R_END_POST.search(ln)
+        if m:
+            posts.append({'n': int(m.group(1)), 'kind': 'replaced_at_round_end', 'minute': None, 'at': m.group(2),
+                          'config': champ[0] if champ else None, 'local': float(m.group(3))})
+            end = 'replaced'
+            continue
+        if R_END_KEEP.search(ln):
+            end = 'kept'
+    return {'posts': posts, 'round_end': end, 'final': posts[-1] if posts else None, 'source': str(MINER_LOG)}
+
+
 # ---- the published join -----------------------------------------------------------------------------------------------
 def _get(url, timeout=45):
     req = urllib.request.Request(url, headers={'User-Agent': 'minos-policy'})
@@ -265,6 +316,9 @@ def capture(round_id, force=False, get=None, story=True):
             'submissions': {k: {kk: v.get(kk) for kk in ('config_id', 'local_score', 'submitted_at', 'match', 'submission_id',
                                                             'replacements', 'final_replacement', 'round_end')}
                             for k, v in subs.items() if isinstance(v, dict)},
+            'submissions_note': ('the daemon record (results.json): config_id / local_score are the FIRST accepted post '
+                                 'only (replacements unrecorded before mi fix/early-replacements); `posted` is the truth'),
+            'posted': early_posts(round_id),
         },
         'search': search_story(rk, t0) if story else {'available': False, 'why': 'not read'},
         'ancestry': ancestry(rk),
@@ -291,6 +345,9 @@ def brief(cap):
         'margin': p.get('margin'), 'outcome': p.get('outcome'), 'ours': (p.get('ours') or {}).get('apollo'),
         'best_competitor': p.get('best_competitor'), 'n_miners': p.get('n_miners'),
         'local_at_minute': {m: curve.get(m) for m in (5, 10, 15, 20, 30, 40, 50, 60) if m in curve},
+        'posted': [(x.get('n'), x.get('kind'), x.get('minute'), x.get('local'), x.get('config'))
+                   for x in (((cap.get('live') or {}).get('posted') or {}).get('posts') or [])],
+        'final_posted_local': ((((cap.get('live') or {}).get('posted') or {}).get('final')) or {}).get('local'),
         'final_local': s.get('final_local'), 'final_minute': s.get('final_minute'), 'final_source': s.get('final_source'),
         'evaluations': s.get('evaluations'), 'by_source': s.get('by_source'),
         'steps': (s.get('steps') or [])[-25:], 'opening': (cap.get('ancestry') or {}).get('opening'),

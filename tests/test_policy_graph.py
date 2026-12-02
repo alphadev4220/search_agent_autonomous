@@ -281,3 +281,48 @@ def test_the_driver_runs_one_cycle_before_its_approval_at_a_time(home, monkeypat
     out3 = CLI.tick(lp, since='2026-12-02T00:00:00+00:00', max_captures=10, log=lambda *a: None)
     assert out3['advanced'][cid]['closed'] and out3['started'] and out3['started'] != cid
     assert CLI.registry()[out3['started']]['rounds'] == [rids[-1]]
+
+
+# ---- what we posted, and defects ----------------------------------------------------------------------------------
+LOG = ['x [early-submit] on for round 2026-12-02T18:18: a config stable for 120s goes in from minute 5',
+       'x [early-submit] #1 accepted at minute 5.0 (2026-12-02T18:23:00.000Z): champion aaa, local 80.0000, BASE 1',
+       'x [early-submit] round end: keeping s1: the final config is the standing one',
+       'x [early-submit] on for round 2026-12-02T19:30: a config stable for 120s goes in from minute 5',
+       'x [early-submit] #1 accepted at minute 7.6 (2026-12-02T19:37:37.301Z): champion cce170cec571, local 78.9586, BASE',
+       'x [early-submit] #2 replaced at minute 10.6 (2026-12-02T19:40:36.858Z): champion 6acac2113c84, local 79.3284 > 7',
+       'x [early-submit] round end: the final config (champion bbb, local 79.5000) is strictly better than s (79.3284); posting it',
+       'x [early-submit] #3 replaced at the round end (2026-12-02T20:39:00Z): local 79.5000 > 79.3284 -> submission s (same id)',
+       'x [early-submit] on for round 2026-12-02T20:42: a config stable for 120s goes in from minute 5',
+       'x [early-submit] #1 accepted at minute 5.2 (2026-12-02T20:47:13Z): champion ccc, local 82.0000, BASE']
+
+
+def test_the_posts_come_from_the_miner_log_and_the_last_one_is_what_the_platform_keeps():
+    e = CP.early_posts('2026-12-02T19:30:00+00:00', lines=LOG)
+    assert [(p['n'], p['kind'], p['config'], p['local']) for p in e['posts']] == [
+        (1, 'accepted', 'cce170cec571', 78.9586), (2, 'replaced', '6acac2113c84', 79.3284),
+        (3, 'replaced_at_round_end', 'bbb', 79.5)]
+    assert e['round_end'] == 'replaced' and e['final']['config'] == 'bbb' and e['posts'][1]['minute'] == 10.6
+    k = CP.early_posts('2026-12-02T18:18:00+00:00', lines=LOG)
+    assert k['round_end'] == 'kept' and [p['config'] for p in k['posts']] == ['aaa']
+    assert CP.early_posts('2026-12-02T21:54:00+00:00', lines=LOG)['posts'] == []
+
+
+def test_an_operator_closes_a_cycle_as_a_defect_and_its_rounds_are_diagnosed_again(home, monkeypatch):
+    from sa_auto.policy import cli as CLI
+    rig = Rig(home)
+    rids = ['2026-12-02T15:54:00+00:00', '2026-12-02T17:06:00+00:00']
+    for r in rids:
+        rig.scored[r] = True
+    monkeypatch.setattr(CP, 'round_ids', lambda since_ts=None: list(rids))
+    monkeypatch.setattr(CP, 'capture', rig.capture)
+    lp = rig.loop()
+    cid = CLI.tick(lp, max_captures=10, log=lambda *a: None)['started']
+    vals, _, _ = lp.close_defect(cid, 'the capture read the first post only')
+    assert vals['closed']['why'].startswith('DEFECT:')
+    led = [json.loads(l) for l in open(G.ledger_path())]
+    assert led[-1]['kind'] == 'defect' and G.ledger() == [] and G.ledger(ideas_only=False)[-1]['cycle'] == cid
+    reg = CLI.registry()
+    reg[cid]['defect'] = 'the capture read the first post only'
+    CLI.save_registry(reg)
+    out = CLI.tick(lp, max_captures=10, log=lambda *a: None)
+    assert out['started'] == cid + '_2' and CLI.registry()[cid + '_2']['rounds'] == rids

@@ -86,13 +86,16 @@ def tick(loop, since=DEFAULT_SINCE, max_captures=4, log=print):
         busy |= pre_approval(vals, ints)
     # 3. the next cycle, when none is before its approval
     if not busy:
-        used = {r for c in reg.values() for r in c.get('rounds') or ()}
+        used = {r for c in reg.values() if not c.get('defect') for r in c.get('rounds') or ()}
         scored = sorted(r for r, st in have.items() if st == 'scored' and CP.t_of(r) >= CP.t_of(since))
         fresh = [r for r in scored if r not in used]
         if fresh:
             rounds = fresh[-CYCLE_ROUNDS:]
             cap = json.loads((CP.captures_dir() / f'{_rk(rounds[-1])}.json').read_text())
-            cid = 'PC_' + cap['round_key'][6:14]
+            cid = base = 'PC_' + cap['round_key'][6:14]
+            k = 2
+            while cid in reg:                       # the same focus round again (after a defect): a new id
+                cid, k = f'{base}_{k}', k + 1
             reg[cid] = {'rounds': rounds, 'created': time.time()}
             save_registry(reg)
             vals, nxt, ints = loop.start(cid, rounds)
@@ -123,6 +126,9 @@ def main(argv=None):
     sub.add_parser('status')
     s = sub.add_parser('show')
     s.add_argument('cycle')
+    d = sub.add_parser('close')
+    d.add_argument('cycle')
+    d.add_argument('--defect', required=True, help='what was wrong with its evidence')
     for verb in ('approve', 'reject'):
         a = sub.add_parser(verb)
         a.add_argument('cycle')
@@ -140,6 +146,13 @@ def main(argv=None):
     elif args.cmd == 'show':
         vals, nxt, ints = loop.state(args.cycle)
         print(json.dumps({'state': vals, 'next': nxt, 'interrupts': ints}, default=str, indent=1))
+    elif args.cmd == 'close':
+        vals, nxt, ints = loop.close_defect(args.cycle, args.defect)
+        reg = registry()
+        if args.cycle in reg:
+            reg[args.cycle]['defect'] = args.defect
+            save_registry(reg)
+        print(json.dumps({'status': vals.get('status'), 'closed': vals.get('closed')}, default=str, indent=1))
     else:
         vals, nxt, ints = loop.decide(args.cycle, args.cmd == 'approve', args.by, args.ref)
         print(json.dumps({'status': vals.get('status'), 'approval': vals.get('approval'), 'next': nxt}, default=str, indent=1))

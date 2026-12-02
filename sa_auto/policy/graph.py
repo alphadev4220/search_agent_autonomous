@@ -47,11 +47,16 @@ def sha(obj, n=10):
     return hashlib.sha256(json.dumps(obj, sort_keys=True, default=str).encode()).hexdigest()[:n]
 
 
-def ledger(n=40):
+def ledger(n=40, ideas_only=True):
+    """The ledger's last n records; ideas_only: without the cycles an operator closed as an instrument DEFECT (those
+    say nothing about an idea)."""
     try:
-        return [json.loads(l) for l in open(ledger_path()) if l.strip()][-n:]
+        rows = [json.loads(l) for l in open(ledger_path()) if l.strip()]
     except (OSError, ValueError):
         return []
+    if ideas_only:
+        rows = [r for r in rows if r.get('kind') != 'defect']
+    return rows[-n:]
 
 
 class Cycle(TypedDict, total=False):
@@ -322,6 +327,7 @@ def build(deps):
             else:
                 why = f'observed: {(s.get("observation") or {}).get("verdict")}'
         rec = {'cycle': s.get('cycle_id'), 'at': clock(), 'why': why,
+               'kind': 'defect' if str(why).startswith('DEFECT:') else 'idea',
                'opportunity': (s.get('diagnosis') or {}).get('opportunity'),
                'role': (s.get('proposal') or s.get('diagnosis') or {}).get('role'),
                'change': (s.get('proposal') or {}).get('policy_change'),
@@ -395,6 +401,18 @@ class Loop:
         if ints or vals.get('closed'):
             return vals, nxt, ints
         self.app.invoke({'wait': ''}, self.cfg(cid))
+        return self.state(cid)
+
+    def close_defect(self, cid, why):
+        """An operator ends a cycle whose evidence was wrong (an instrument defect, not a failed idea)."""
+        vals, _nxt, _ints = self.state(cid)
+        if vals.get('closed'):
+            return self.state(cid)
+        self.app.update_state(self.cfg(cid), {'failed': f'DEFECT: {why}', 'wait': ''})
+        self.app.invoke(None, self.cfg(cid))
+        vals, nxt, ints = self.state(cid)
+        if not vals.get('closed'):                    # the update landed while an approval was pending: route again
+            self.app.invoke({'wait': ''}, self.cfg(cid))
         return self.state(cid)
 
     def decide(self, cid, approved, by, ref):
