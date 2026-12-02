@@ -139,6 +139,26 @@ def seedgen_snapshot(before_ts, dest):
     return n
 
 
+def _grep(commit, pat):
+    r = subprocess.run(['git', '-C', str(REPO), 'grep', '-q', '-F', pat, commit, '--', 'scripts', 'utils'],
+                       capture_output=True, text=True)
+    return r.returncode == 0
+
+
+def has_consumer(commit, key):
+    """Does the code at `commit` read the setting `key`? Its literal name, or a name BUILT from a prefix and a key the
+    code knows -- e.g. _num(env, 'MINOS_V2_SUPPLY_RESTART_' + k.upper(), ...) over restart.DEFAULTS' 'stall_min'."""
+    if _grep(commit, key):
+        return True
+    parts = key.split('_')
+    for i in range(len(parts) - 1, 2, -1):
+        prefix, rest = '_'.join(parts[:i]) + '_', '_'.join(parts[i:]).lower()
+        if (_grep(commit, f"'{prefix}' +") or _grep(commit, f'"{prefix}" +')) and \
+                (_grep(commit, f"'{rest}'") or _grep(commit, f'"{rest}"')):
+            return True
+    return False
+
+
 def _ssh(cmd, timeout=120, inp=None):
     r = subprocess.run(['ssh'] + CT.SSH_OPTS + [CT.HOST, cmd], capture_output=True, text=True, timeout=timeout, input=inp)
     return r.returncode, r.stdout, r.stderr
@@ -297,13 +317,7 @@ class PolicyReplay:
 
     def no_consumer(self, env):
         """The candidate's settings that the replay tree's code never reads (a candidate must run the code it names)."""
-        bad = []
-        for k in env:
-            r = subprocess.run(['git', '-C', str(REPO), 'grep', '-q', '-F', k, self.commit, '--', 'scripts', 'utils'],
-                               capture_output=True, text=True)
-            if r.returncode != 0:
-                bad.append(k)
-        return bad
+        return [k for k in env if not has_consumer(self.commit, k)]
 
     def _path(self, exp_id):
         return C.ROOT / 'policy' / 'replays' / f'{exp_id}.json'

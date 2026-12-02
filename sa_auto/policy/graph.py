@@ -499,6 +499,16 @@ class Loop:
                                               'log': _note(f'built: {commit} ({tree})', self.deps.clock)})
         return self.advance(cid)
 
+    def reopen(self, cid, why):
+        """An operator re-opens a cycle that a TOOL DEFECT closed (not its idea): the closure, the failure and the C
+        result cleared, the cycle back at its first unfinished step."""
+        vals, _nxt, _ints = self.state(cid)
+        if not vals.get('closed'):
+            raise ValueError(f'{cid} is not closed')
+        self.app.update_state(self.cfg(cid), {'closed': None, 'failed': None, 'c_result': None, 'wait': '',
+                                              'log': _note(f'reopened: {why}', self.deps.clock)})
+        return self.advance(cid)
+
     def decide(self, cid, approved, by, ref):
         """The operator's answer to a pending approval."""
         _vals, _nxt, ints = self.state(cid)

@@ -162,3 +162,13 @@ def test_an_arm_that_was_never_launched_is_missing_not_died(monkeypatch):
     assert RP.status('XPOL_gone')['state'] == 'died'
     monkeypatch.setattr(RP, '_ssh', lambda cmd, timeout=120, inp=None: (0, '{"state": "searching"}\n\nALIVE', ''))
     assert RP.status('XPOL_live')['state'] == 'searching'
+
+
+
+def test_a_setting_read_under_a_built_name_has_a_consumer(monkeypatch):
+    code = ["_num(env, 'MINOS_V2_SUPPLY_RESTART_' + k.upper(), v)", "DEFAULTS = {'stall_min': 30.0}", "X = 'MINOS_V2_LIT'"]
+    monkeypatch.setattr(RP, '_grep', lambda commit, pat: any(pat in ln for ln in code))
+    assert RP.has_consumer('c', 'MINOS_V2_LIT')
+    assert RP.has_consumer('c', 'MINOS_V2_SUPPLY_RESTART_STALL_MIN')
+    assert not RP.has_consumer('c', 'MINOS_V2_SUPPLY_RESTART_NOPE_MIN')
+    assert not RP.has_consumer('c', 'MINOS_V2_OTHER_STALL_MIN')

@@ -34,7 +34,8 @@ def _git(*args):
 
 
 def reads_all(commit, env):
-    return all(_git('grep', '-q', '-F', k, commit, '--', 'scripts', 'utils')[0] == 0 for k in env)
+    from .replay import has_consumer
+    return all(has_consumer(commit, k) for k in env)
 
 
 LOAD_SH = r'''#!/bin/bash
