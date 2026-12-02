@@ -152,3 +152,13 @@ def test_a_smoke_plan_runs_the_candidates_arm_alone_with_its_overrides_and_repor
     r = rp(plan)
     assert r['state'] == 'done' and r['result']['kind'] == 'smoke'
     assert r['result']['ok'] and r['result']['fired'] is True and r['result']['marker'] == 'starts'
+
+
+
+def test_an_arm_that_was_never_launched_is_missing_not_died(monkeypatch):
+    monkeypatch.setattr(RP, '_ssh', lambda cmd, timeout=120, inp=None: (0, '\n\n', ''))
+    assert RP.status('XPOL_never')['state'] == 'missing'
+    monkeypatch.setattr(RP, '_ssh', lambda cmd, timeout=120, inp=None: (0, '{"state": "searching"}\n\n', ''))
+    assert RP.status('XPOL_gone')['state'] == 'died'
+    monkeypatch.setattr(RP, '_ssh', lambda cmd, timeout=120, inp=None: (0, '{"state": "searching"}\n\nALIVE', ''))
+    assert RP.status('XPOL_live')['state'] == 'searching'

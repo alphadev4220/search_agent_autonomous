@@ -253,9 +253,10 @@ def status(name):
         st = {}
     alive = 'ALIVE' in out
     rcv = next((p.strip() for p in parts[1:] if p.strip().isdigit()), None)
+    found = bool(st) or rcv is not None or alive               # an arm that was never launched has none of these
     st['alive'], st['rc'] = alive, rcv
     if not alive and st.get('state') not in ('done', 'failed'):
-        st['state'] = 'missing' if not st else 'died'
+        st['state'] = 'died' if found else 'missing'
     return st
 
 
