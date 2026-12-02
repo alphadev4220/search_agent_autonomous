@@ -228,12 +228,13 @@ def main():
         jdump(out / 'status.json', status)
         # THE JUDGE: the frozen pick, run once more, scored on the PUBLISHED key at the platform's target count
         vcf = eng.call(best_cfg, 'judge')
-        pub_m = eng.score(vcf, data / 'pub' / 'truth.vcf.gz', data / 'pub' / 'mutations.vcf.gz') if vcf else None
+        has_pub = (data / 'pub' / 'truth.vcf.gz').exists() and rj.get('t_true')
+        pub_m = eng.score(vcf, data / 'pub' / 'truth.vcf.gz', data / 'pub' / 'mutations.vcf.gz') if (vcf and has_pub) else None
         live_m = eng.score(vcf, rec_truth, rec_muts) if vcf else None
         res = {'arm': a.arm, 'round_key': rj['round_key'], 'region': rj['region'], 'lanes': a.lanes,
                'wall_min': a.wall_min, 'searched_s': round(t1 - t0, 1), 'evaluations': n_done,
                'pick': {'cfg': best_cfg, 'live_score_search': best, 'live_score_rerun': Engine.v2(live_m, n_hat),
-                        'published_score': Engine.v2(pub_m, float(rj['t_true'])),
+                        'published_score': Engine.v2(pub_m, float(rj['t_true'])) if pub_m else None,
                         'published_core': core_of(pub_m),
                         'published_region_fp': (pub_m or {}).get('region_fp_total') if pub_m else None,
                         'judge_vcf_ok': bool(vcf)},

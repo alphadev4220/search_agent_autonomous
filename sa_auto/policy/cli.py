@@ -90,7 +90,12 @@ def tick(loop, since=DEFAULT_SINCE, max_captures=4, log=print):
     reg = registry()
     busy = False
     for cid in sorted(reg):
-        vals, nxt, ints = loop.advance(cid)
+        try:
+            vals, nxt, ints = loop.advance(cid)
+        except Exception as e:  # noqa: BLE001 -- one cycle's error never stops the others
+            out['advanced'][cid] = {'error': f'{type(e).__name__}: {e}'}
+            busy = True
+            continue
         out['advanced'][cid] = {'status': vals.get('status'), 'wait': vals.get('wait'), 'next': nxt,
                                 'approval_pending': bool(ints), 'closed': bool(vals.get('closed'))}
         busy |= pre_approval(vals, ints)

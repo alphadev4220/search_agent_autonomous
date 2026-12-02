@@ -295,7 +295,11 @@ def build(deps):
         if deps.run_c is None:
             return {'c_plan': plan, 'wait': 'the C policy replay is not built yet (milestone 2); the plan is frozen',
                     'status': 'run_c'}
-        r = deps.run_c(plan)
+        try:
+            r = deps.run_c(plan)
+        except Exception as e:  # noqa: BLE001 -- a C-side error is a wait, retried on the next tick
+            return {'c_plan': plan, 'wait': f'C run error (retried next tick): {type(e).__name__}: {str(e)[:300]}',
+                    'status': 'run_c'}
         if r.get('state') == 'done':
             return {'c_plan': plan, 'c_result': r.get('result') or {}, 'status': 'c_done',
                     'log': _note(f'C comparison {plan["exp_id"]} done', clock)}

@@ -182,8 +182,8 @@ def prepare(round_id, log=print):
     if rc == 0 and out.strip():
         try:
             prep = json.loads(out)
-            if prep.get('v') == PREP_VERSION:
-                return cdir, prep
+            if prep.get('v') == PREP_VERSION and (prep.get('published_key') or not _harvested(start, round_id)):
+                return cdir, prep                   # prepared again once the published key has been harvested
         except ValueError:
             pass
     stage = C.ROOT / 'policy' / 'replay_data' / tag
@@ -198,13 +198,13 @@ def prepare(round_id, log=print):
         e = json.loads(ln)
         if e.get('region') == start['region'] and abs(CP.t_of(e['round_id']) - CP.t_of(round_id)) < 60:
             rev = e
-    if rev is None:
-        raise RuntimeError(f'{rk}: no harvested published key')
-    for f in ('truth.vcf.gz', 'truth.vcf.gz.tbi', 'mutations.vcf.gz', 'mutations.vcf.gz.tbi'):
-        shutil.copy2(Path(rev['dir']) / f, stage / 'pub' / f)
+    if rev is not None:                          # the published key judges a pick; a smoke run needs none
+        for f in ('truth.vcf.gz', 'truth.vcf.gz.tbi', 'mutations.vcf.gz', 'mutations.vcf.gz.tbi'):
+            shutil.copy2(Path(rev['dir']) / f, stage / 'pub' / f)
     chrom = start['region'].split(':')[0]
     rj = {'round_key': rk, 'round_id': round_id, 'region': start['region'], 'chrom': chrom, 'donor': start.get('donor'),
-          'n_hat': float((start.get('denominator') or {}).get('n_hat')), 't_true': float(rev['scored_targets']),
+          'n_hat': float((start.get('denominator') or {}).get('n_hat')),
+          't_true': float(rev['scored_targets']) if rev is not None else None,
           't_source': 'n_hat: the live estimate (improvement daemon start.json); t_true: the platform (judge only)'}
     (stage / 'round.json').write_text(json.dumps(rj, indent=1, sort_keys=True))
     (stage / 'origins.json').write_text(json.dumps(origins_from_trials(rk)))
@@ -226,10 +226,21 @@ def prepare(round_id, log=print):
     _rsync(bam, f'{cdir}/bam/input.bam')
     _rsync(str(bam) + '.bai', f'{cdir}/bam/input.bam.bai')
     _rsync(str(REPO / 'datasets' / 'reference' / chrom) + '/', f'/mnt/work/minos_worktree/inv_c/datasets_A/reference/{chrom}/')
-    prep = dict(rj, seedgen_entries=n_store, prepared=time.time(), v=PREP_VERSION)
+    prep = dict(rj, seedgen_entries=n_store, prepared=time.time(), v=PREP_VERSION, published_key=rev is not None)
     _ssh(f'cat > {cdir}/prep.json', inp=json.dumps(prep))
     log(f'prepared {rk} on C: {cdir} (store {n_store} entries, n_hat {rj["n_hat"]:g}, t_true {rj["t_true"]:g})')
     return cdir, prep
+
+
+def _harvested(start, round_id):
+    try:
+        for ln in open(CP.REVEALS):
+            e = json.loads(ln)
+            if e.get('region') == start.get('region') and abs(CP.t_of(e['round_id']) - CP.t_of(round_id)) < 60:
+                return True
+    except (OSError, ValueError):
+        return False
+    return False
 
 
 def c_free(own=None):
