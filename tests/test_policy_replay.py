@@ -129,3 +129,26 @@ def test_a_candidate_setting_without_a_consumer_in_the_replay_tree_fails_before_
     r = RP.PolicyReplay('/c/trees/f548de6', log=lambda *a: None)(
         {'exp_id': 'XPOL_g', 'rounds': [rk], 'candidate': {'env_change': {'MINOS_V2_NOPE': '1'}}})
     assert r['state'] == 'failed' and 'MINOS_V2_NOPE' in r['why'] and fc.launched == []
+
+
+def test_a_smoke_plan_runs_the_candidates_arm_alone_with_its_overrides_and_reports_the_log_checks(home, monkeypatch):
+    fc = FakeC()
+    fc.install(monkeypatch)
+    walls = []
+    monkeypatch.setattr(RP, 'launch', lambda name, cdir, chrom, settings, lanes, wall, *a: (
+        fc.launched.append((name, settings)) or walls.append(wall) or 'started'))
+    monkeypatch.setattr(RP, 'log_checks', lambda name, marker=None: {'errors': [], 'fired': True if marker else None})
+    rk = 'round_f17737523c3cb4fb'
+    CP.write_json_atomic(CP.captures_dir() / f'{rk}.json', {'round_id': '2026-12-02T05:06:00+00:00', 'round_key': rk})
+    plan = {'exp_id': 'XPOL_smk', 'kind': 'smoke', 'rounds': [rk],
+            'candidate': {'env_change': {'MINOS_V2_SUPPLY_RESTART_STALL_MIN': '12'}},
+            'smoke': {'wall_min': 15.0, 'overrides': {'MINOS_V2_SUPPLY_RESTART_STALL_MIN': '3'}, 'marker': 'starts'}}
+    rp = RP.PolicyReplay('/c/trees/f548de6', log=lambda *a: None)
+    assert rp(plan)['state'] == 'running'
+    name, settings = fc.launched[0]
+    assert name == 'XPOL_smk_f1773752_can' and len(fc.launched) == 1 and walls == [15.0]
+    assert settings['MINOS_V2_SUPPLY_RESTART_STALL_MIN'] == '3'              # the smoke override wins
+    fc.finish(name, 85.0)
+    r = rp(plan)
+    assert r['state'] == 'done' and r['result']['kind'] == 'smoke'
+    assert r['result']['ok'] and r['result']['fired'] is True and r['result']['marker'] == 'starts'

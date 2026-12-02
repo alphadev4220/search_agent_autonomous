@@ -50,8 +50,11 @@ def real_loop():
     gov = Governor(st)
     lim = (gov.profile or {}).get('limits') or {}
     from .replay import PolicyReplay, LANES, WALL_MIN
+    from . import promote as PR
+    from pathlib import Path as _P
     deps = G.Deps(PolicySessions(backend='claude', governor=gov),
                   run_c=PolicyReplay(REPLAY_TREE, lanes=LANES, wall_min=WALL_MIN),
+                  promote=lambda s: PR.promote(s, _P(REPLAY_TREE).name), observe=PR.observe,
                   limits=dict({k: lim.get(k) for k in ('c_max_cpu_threads', 'c_max_hours_per_experiment',
                                                        'c_max_evals_per_experiment', 'c_max_hours_per_day')},
                               replay={'lanes': LANES, 'wall_min_per_arm': WALL_MIN, 'arms_per_round': 2,
@@ -150,6 +153,12 @@ def main(argv=None):
             vals, nxt, ints = loop.state(cid)
             print(f'{cid}: {vals.get("status")}' + (f' -- waits: {vals["wait"]}' if vals.get('wait') else '')
                   + (' -- APPROVAL PENDING' if ints else '') + (f' -- closed: {vals["closed"]["why"]}' if vals.get('closed') else ''))
+            if ints:
+                i = ints[0]
+                print(f'    approve: {json.dumps({k: i.get(k) for k in ("proposal_id", "role", "change", "review")}, default=str)[:600]}')
+            pr = vals.get('promotion') or {}
+            if pr and not (vals.get('observation') or {}).get('final'):
+                print(f'    bundle {pr.get("bundle_id")}: {pr.get("arm")}')
     elif args.cmd == 'show':
         vals, nxt, ints = loop.state(args.cycle)
         print(json.dumps({'state': vals, 'next': nxt, 'interrupts': ints}, default=str, indent=1))

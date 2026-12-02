@@ -266,6 +266,22 @@ def fetch(name):
     return json.loads(out)
 
 
+def log_checks(name, marker=None):
+    """An arm's log: its error lines (tracebacks, source faults, sources that did not start) and whether the marker
+    (a line the mechanism writes when it fires) appears; fired None when no marker was named."""
+    rc, out, _ = _ssh(f"grep -aE 'Traceback|\\] [a-z_0-9]+ fault \\(|not started \\(|FAILED' {RC}/runs/{name}/log.txt "
+                      "| head -20")
+    errors = [x.strip()[:300] for x in out.splitlines() if x.strip()]
+    fired = None
+    if marker:
+        rc2, out2, _ = _ssh(f'grep -acF {shlex.quote(marker)} {RC}/runs/{name}/log.txt')
+        try:
+            fired = int(out2.strip() or 0) > 0
+        except ValueError:
+            fired = False
+    return {'errors': errors, 'fired': fired}
+
+
 def stop(name):
     _ssh(f'p=$(cat {RC}/runs/{name}/pid 2>/dev/null) && kill -TERM -- -$(ps -o pgid= -p $p | tr -d " ") 2>/dev/null; true')
 
@@ -301,10 +317,13 @@ class PolicyReplay:
                 if not cap.exists():
                     return {'state': 'failed', 'why': f'{rk}: not a captured round'}
                 rounds.append(json.loads(cap.read_text())['round_id'])
+            kind = plan.get('kind') or 'screen'
+            sides = ('incumbent', 'candidate') if kind == 'screen' else ('candidate',)
             arms = [{'name': f'{plan["exp_id"]}_{CP_rk(rid)}_{a[:3]}', 'round_id': rid, 'arm': a, 'state': 'queued'}
-                    for rid in rounds for a in ('incumbent', 'candidate')]
-            st = {'exp_id': plan['exp_id'], 'arms': arms, 'lanes': self.lanes, 'wall_min': self.wall_min,
-                  'tree': self.tree, 'created': time.time()}
+                    for rid in rounds for a in sides]
+            wall = self.wall_min if kind == 'screen' else float((plan.get('smoke') or {}).get('wall_min') or 15.0)
+            st = {'exp_id': plan['exp_id'], 'kind': kind, 'arms': arms, 'lanes': self.lanes, 'wall_min': wall,
+                  'tree': self.tree, 'created': time.time(), 'smoke': plan.get('smoke')}
             CP.write_json_atomic(p, st)
         for a in st['arms']:
             if a['state'] == 'running':
@@ -312,6 +331,7 @@ class PolicyReplay:
                 a['last'] = {k: s.get(k) for k in ('state', 'evaluations', 'best_live', 'why', 'rc')}
                 if s.get('state') == 'done':
                     a['result'], a['state'] = fetch(a['name']), 'done'
+                    a['checks'] = log_checks(a['name'], (st.get('smoke') or {}).get('marker'))
                     self.log(f'{a["name"]}: done, published {a["result"]["pick"].get("published_score")}')
                 elif s.get('state') in ('failed', 'died', 'missing'):
                     if not a.get('retried'):                # one more attempt under a new name (infrastructure)
@@ -341,15 +361,25 @@ class PolicyReplay:
             return {'state': 'waiting', 'why': why}
         cdir, prep = prepare(nxt['round_id'], log=self.log)
         base = json.loads(_ssh_cat(f'{cdir}/base_settings.json'))
-        policy = None if nxt['arm'] == 'incumbent' else plan['candidate'].get('env_change') or {}
+        policy = None if nxt['arm'] == 'incumbent' else dict(plan['candidate'].get('env_change') or {})
+        if st.get('kind') == 'smoke' and policy is not None:
+            policy.update((st.get('smoke') or {}).get('overrides') or {})    # what makes it fire in the short window
         settings, rec = arm_settings(base, self.lanes, policy, n_hat=prep.get('n_hat'))
         nxt['settings_record'] = rec
-        launch(nxt['name'], cdir, prep['chrom'], settings, self.lanes, self.wall_min, self.seed, self.tree)
+        launch(nxt['name'], cdir, prep['chrom'], settings, self.lanes, st['wall_min'], self.seed, self.tree)
         nxt['state'], nxt['launched'] = 'running', time.time()
         CP.write_json_atomic(p, st)
         return {'state': 'running', 'why': f'launched {nxt["name"]}'}
 
     def result(self, plan, st):
+        if st.get('kind') == 'smoke':
+            a = st['arms'][0]
+            r, ck = a.get('result') or {}, a.get('checks') or {}
+            return {'kind': 'smoke', 'round': a['round_id'], 'ok': not ck.get('errors'), 'fired': ck.get('fired'),
+                    'marker': (st.get('smoke') or {}).get('marker'), 'errors': ck.get('errors'),
+                    'evaluations': r.get('evaluations'), 'pick': r.get('pick'), 'minute5': r.get('minute5'),
+                    'lanes': st['lanes'], 'wall_min': st['wall_min'], 'tree': st['tree'],
+                    'settings_record': a.get('settings_record')}
         by = {}
         for a in st['arms']:
             r = a.get('result') or {}

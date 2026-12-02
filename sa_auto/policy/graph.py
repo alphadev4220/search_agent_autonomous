@@ -30,6 +30,13 @@ from .. import config as C
 from . import capture as CP
 
 ROLES = ('opening_selection', 'area_refinement', 'restart_seeding')
+#: WHEN A MECHANISM ACTS (Boris 2026-12-02 "yes" to routing by it): C is ~4% of the fleet, so only what acts in the round's
+#: first minutes is screened by a scaled comparison on C; a mid / late mechanism gets a short SMOKE run there (does its
+#: code path run and fire, error-free) and the full-fleet trial decides
+PHASES = ('opening', 'early', 'mid', 'late')
+SCREEN_PHASES = ('opening', 'early')
+SMOKE_WALL_MIN = 15.0
+SCREEN_MAX_ROUNDS = 3
 RECS = ('REJECT', 'MORE_EVIDENCE', 'ADVANCE')            # ordered: a reviewer can lower the code's decision, never raise
 GOAL = ('Outright wins on the published score. The measure: our final score minus the best competing miner\'s score '
         '(> 0 a win, 0 a tie, < 0 a loss whose size says how close). Minute 5 is a checkpoint, not the objective.')
@@ -136,6 +143,20 @@ def check_proposal(a):
     if not isinstance(b.get('rounds'), list) or not b['rounds']:
         return 'compute_budget.rounds is empty'
     return None
+
+
+def acts_in(proposal, diagnosis):
+    """(phase, source): the proposal's own `acts_in.phase`, else from the diagnosed decision's minute (< 10 opening,
+    < 15 early, < 35 mid, else late), else 'mid'."""
+    a = (proposal or {}).get('acts_in') or {}
+    if a.get('phase') in PHASES:
+        return a['phase'], 'the proposal'
+    try:
+        m = float(((diagnosis or {}).get('decision') or {}).get('minute'))
+    except (TypeError, ValueError):
+        return 'mid', 'no minute given: mid'
+    ph = 'opening' if m < 10 else 'early' if m < 15 else 'mid' if m < 35 else 'late'
+    return ph, f'the diagnosed decision at minute {m:g}'
 
 
 # ---- the graph -------------------------------------------------------------------------------------------------------
@@ -246,15 +267,25 @@ def build(deps):
             fcap = {}
         inc = ((fcap.get('live') or {}).get('policy') or {})
         ch = p['policy_change']
+        phase, phase_src = acts_in(p, s.get('diagnosis'))
+        kind = 'screen' if phase in SCREEN_PHASES else 'smoke'
+        budget_rounds = list(p['compute_budget'].get('rounds') or ())
+        focus_rk = s['captures'][-1]['round_key'] if s.get('captures') else None
+        smoke = dict(p.get('smoke') or {})
         plan = s.get('c_plan') or {
+            'kind': kind, 'phase': phase, 'phase_source': phase_src,
             'exp_id': 'XPOL_' + p['proposal_id'][3:], 'proposal_id': p['proposal_id'], 'role': p['role'],
             'incumbent': {'commit': inc.get('loaded_commit'), 'switches': inc.get('switches'), 'version': inc.get('version')},
             'candidate': {'commit': inc.get('loaded_commit'),
                           'switches': dict(inc.get('switches') or {}, **(ch.get('env') or {})) if ch['type'] == 'env' else None,
                           'env_change': dict(ch.get('env') or {}) if ch['type'] == 'env' else None,
                           'code': ch.get('code') if ch['type'] == 'code' else None},
-            'rounds': list(p['compute_budget'].get('rounds') or ()), 'workers': p['compute_budget'].get('workers'),
-            'wall_min': p['compute_budget'].get('wall_min'), 'arms': ['incumbent', 'candidate'],
+            'rounds': (budget_rounds[:SCREEN_MAX_ROUNDS] if kind == 'screen'
+                       else [focus_rk if focus_rk else (budget_rounds or [None])[0]]),
+            'workers': p['compute_budget'].get('workers'), 'wall_min': p['compute_budget'].get('wall_min'),
+            'arms': ['incumbent', 'candidate'] if kind == 'screen' else ['candidate'],
+            'smoke': ({'wall_min': SMOKE_WALL_MIN, 'overrides': dict(smoke.get('overrides') or {}),
+                       'marker': smoke.get('marker')} if kind == 'smoke' else None),
             'choice': 'live-available scores only (the recovered key, the live target estimate)',
             'judge': 'published key, the frozen picks only', 'reject_if': p['reject_if'], 'frozen_at': clock()}
         if ch['type'] == 'code':
@@ -355,8 +386,14 @@ def build(deps):
 
 
 def code_decision(res):
-    """The code's decision from the C evidence: ADVANCE when the candidate's frozen pick beat the incumbent's at the
-    published key on more than half of the replayed rounds and on average; no evidence: MORE_EVIDENCE."""
+    """The code's decision from the C evidence. A SMOKE run: ADVANCE when the candidate's arm finished error-free and its
+    mechanism fired (or no marker was named: the reviewer judges), else REJECT. A SCREEN: ADVANCE when the candidate's
+    frozen pick beat the incumbent's at the published key on more than half of the replayed rounds and on average; no
+    evidence: MORE_EVIDENCE."""
+    if res.get('kind') == 'smoke':
+        if not res.get('ok'):
+            return 'REJECT'
+        return 'ADVANCE' if res.get('fired') in (True, None) else 'REJECT'
     rows = [r for r in (res.get('rounds') or ()) if r.get('candidate') is not None and r.get('incumbent') is not None]
     if not rows:
         return 'MORE_EVIDENCE'

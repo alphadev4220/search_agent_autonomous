@@ -326,3 +326,40 @@ def test_an_operator_closes_a_cycle_as_a_defect_and_its_rounds_are_diagnosed_aga
     CLI.save_registry(reg)
     out = CLI.tick(lp, max_captures=10, log=lambda *a: None)
     assert out['started'] == cid + '_2' and CLI.registry()[cid + '_2']['rounds'] == rids
+
+
+# ---- when a mechanism acts: the scaled screen or a smoke run ------------------------------------------------------
+def test_when_it_acts_comes_from_the_proposal_else_from_the_diagnosed_minute():
+    assert G.acts_in({'acts_in': {'phase': 'early'}}, {'decision': {'minute': 50}}) == ('early', 'the proposal')
+    assert G.acts_in({}, {'decision': {'minute': 38.5}})[0] == 'late'
+    assert G.acts_in({}, {'decision': {'minute': 20}})[0] == 'mid'
+    assert G.acts_in({}, {'decision': {'minute': 5}})[0] == 'opening'
+    assert G.acts_in({}, {})[0] == 'mid'
+
+
+def test_a_late_mechanism_gets_a_smoke_run_of_its_own_arm_and_an_opening_one_the_scaled_screen(home):
+    rig = Rig(home)
+    rig.scored[RID] = True
+    lp = rig.loop()
+    lp.start('PC_late', [RID])
+    answer(home, 'PC_late', 'diagnose', dict(DIAG, decision={'what': 'x', 'minute': 38.5, 'time_left_min': 34}))
+    answer(home, 'PC_late', 'propose', dict(PROP, smoke={'overrides': {'MINOS_V2_X_STALL_MIN': '3'}, 'marker': 'fired!'}))
+    vals, _, _ = lp.advance('PC_late')
+    plan = vals['c_plan']
+    assert plan['kind'] == 'smoke' and plan['phase'] == 'late' and plan['arms'] == ['candidate']
+    assert plan['rounds'] == [vals['captures'][-1]['round_key']]
+    assert plan['smoke'] == {'wall_min': 15.0, 'overrides': {'MINOS_V2_X_STALL_MIN': '3'}, 'marker': 'fired!'}
+    lp.start('PC_open', [RID])
+    answer(home, 'PC_open', 'diagnose', DIAG)
+    answer(home, 'PC_open', 'propose', dict(PROP, acts_in={'phase': 'opening'},
+                                            compute_budget={'rounds': ['a', 'b', 'c', 'd'], 'workers': 18, 'wall_min': 35}))
+    vals, _, _ = lp.advance('PC_open')
+    assert vals['c_plan']['kind'] == 'screen' and vals['c_plan']['rounds'] == ['a', 'b', 'c']
+    assert vals['c_plan']['arms'] == ['incumbent', 'candidate'] and vals['c_plan']['smoke'] is None
+
+
+def test_a_smoke_run_advances_only_when_it_ran_clean_and_its_mechanism_fired():
+    assert G.code_decision({'kind': 'smoke', 'ok': True, 'fired': True}) == 'ADVANCE'
+    assert G.code_decision({'kind': 'smoke', 'ok': True, 'fired': None}) == 'ADVANCE'     # no marker: the reviewer judges
+    assert G.code_decision({'kind': 'smoke', 'ok': True, 'fired': False}) == 'REJECT'
+    assert G.code_decision({'kind': 'smoke', 'ok': False, 'fired': True}) == 'REJECT'
