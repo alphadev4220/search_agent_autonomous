@@ -1,0 +1,406 @@
+"""THE POLICY GRAPH (LangGraph): one durable thread per cycle, resumed by every tick until it closes.
+
+  capture -> diagnose -> propose -> run_c -> review -> approve (INTERRUPT) -> promote -> observe -> close
+
+* Every node either finishes its step (writes its field) or says why it waits (`wait`); the router at START sends a
+  resumed cycle to the first unfinished step, so a tick after a crash, a restart or a long C run continues where the
+  cycle stood. The state is checkpointed in SQLite (policy/graph.db); thread id = the cycle id.
+* STABLE IDS: cycle PC_<round key>; proposal PP_<sha of the cycle and the change>; C experiment XPOL_<proposal hash>;
+  promotion bundle PB_<proposal hash>. A resumed graph reconciles work already launched by these ids, never twice.
+* MODEL STEPS (diagnose, propose, policy_review) are separate sa_auto sessions on the model policy's model, started under
+  the governor's model budget; code validates every answer. CODE STEPS (capture, run_c, promote, observe, close) do
+  generation, scoring, budgets and dispatch.
+* APPROVAL: only an ADVANCE review reaches `approve`, which interrupts the graph until an operator resumes it with
+  {'approved': bool, 'by': <who>, 'ref': <their words>}. Code never restarts the miner: promotion writes a bundle and its
+  loader, armed by an operator after a submission.
+* Failed ideas are written to policy/ledger.jsonl and shown to every later diagnosis and proposal, so the loop moves on.
+"""
+import hashlib
+import json
+import operator
+import sqlite3
+import time
+from typing import Annotated, TypedDict
+
+from langgraph.checkpoint.sqlite import SqliteSaver
+from langgraph.graph import END, START, StateGraph
+from langgraph.types import Command, interrupt
+
+from .. import config as C
+from . import capture as CP
+
+ROLES = ('opening_selection', 'area_refinement', 'restart_seeding')
+RECS = ('REJECT', 'MORE_EVIDENCE', 'ADVANCE')            # ordered: a reviewer can lower the code's decision, never raise
+GOAL = ('Outright wins on the published score. The measure: our final score minus the best competing miner\'s score '
+        '(> 0 a win, 0 a tie, < 0 a loss whose size says how close). Minute 5 is a checkpoint, not the objective.')
+
+
+def policy_dir():
+    return C.ROOT / 'policy'
+
+
+def ledger_path():
+    return policy_dir() / 'ledger.jsonl'
+
+
+def sha(obj, n=10):
+    return hashlib.sha256(json.dumps(obj, sort_keys=True, default=str).encode()).hexdigest()[:n]
+
+
+def ledger(n=40):
+    try:
+        return [json.loads(l) for l in open(ledger_path()) if l.strip()][-n:]
+    except (OSError, ValueError):
+        return []
+
+
+class Cycle(TypedDict, total=False):
+    cycle_id: str
+    rounds: list                 # the cycle's revealed rounds (round ids), the focus last
+    captures: list               # [{'round_key', 'path', 'sha256'}]
+    captures_ok: bool
+    status: str
+    wait: str
+    diagnosis: dict
+    proposal: dict
+    c_plan: dict
+    c_result: dict
+    review: dict
+    approval: dict
+    promotion: dict
+    observation: dict
+    failed: str                  # why a step ended the cycle early (an invalid answer, a failed session or run)
+    closed: dict
+    log: Annotated[list, operator.add]
+
+
+class Deps:
+    """What the nodes call. Tests inject fakes; the CLI builds the real ones."""
+
+    def __init__(self, sessions, capture=None, brief=None, run_c=None, promote=None, observe=None, limits=None,
+                 clock=time.time):
+        self.sessions = sessions
+        self.capture = capture or CP.capture
+        self.brief = brief or CP.brief
+        self.run_c = run_c                   # plan -> {'state': 'pending'|'done'|'refused', ...}; None: not built yet
+        self.promote = promote               # (cycle state) -> promotion record or {'wait': why}; None: not built yet
+        self.observe = observe               # (cycle state) -> observation record; None: not built yet
+        self.limits = dict(limits or {})
+        self.clock = clock
+
+
+def _note(msg, clock):
+    return [f'{time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(clock()))} {msg}']
+
+
+# ---- validation of the model answers ---------------------------------------------------------------------------------
+def check_diagnosis(a):
+    if not isinstance(a, dict):
+        return 'no answer'
+    miss = [k for k in ('opportunity', 'decision', 'evidence', 'claim', 'role') if not a.get(k)]
+    if miss:
+        return f'diagnosis lacks {miss}'
+    if a['role'] not in ROLES:
+        return f'unknown role {a["role"]!r}'
+    if (a.get('claim') or {}).get('status') not in ('UNTESTED_CLAIM', 'OBSERVED_DECISION'):
+        return 'the claim is not labelled UNTESTED_CLAIM / OBSERVED_DECISION'
+    return None
+
+
+def check_proposal(a):
+    if not isinstance(a, dict):
+        return 'no answer'
+    miss = [k for k in ('policy_change', 'role', 'mechanism', 'compute_budget', 'reject_if', 'expected') if not a.get(k)]
+    if miss:
+        return f'proposal lacks {miss}'
+    if a['role'] not in ROLES:
+        return f'unknown role {a["role"]!r}'
+    ch = a['policy_change']
+    if ch.get('type') not in ('env', 'code'):
+        return 'policy_change.type is not env / code'
+    if ch['type'] == 'env':
+        env = ch.get('env') or {}
+        if not env:
+            return 'an env change with no settings'
+        bad = [k for k in env if not str(k).startswith('MINOS_V2_')]
+        if bad:
+            return f'env change outside MINOS_V2_*: {bad}'
+    elif not ch.get('code'):
+        return 'a code change with no description'
+    b = a['compute_budget']
+    if not isinstance(b.get('rounds'), list) or not b['rounds']:
+        return 'compute_budget.rounds is empty'
+    return None
+
+
+# ---- the graph -------------------------------------------------------------------------------------------------------
+def route(s):
+    if s.get('closed') or s.get('wait'):
+        return END
+    if s.get('failed'):
+        return 'close'
+    if not s.get('captures_ok'):
+        return 'capture'
+    if not s.get('diagnosis'):
+        return 'diagnose'
+    if not s.get('proposal'):
+        return 'propose'
+    if not s.get('c_result'):
+        return 'run_c'
+    if not s.get('review'):
+        return 'review'
+    if (s['review'].get('decision') or 'REJECT') != 'ADVANCE':
+        return 'close'
+    if not s.get('approval'):
+        return 'approve'
+    if not s['approval'].get('approved'):
+        return 'close'
+    if not s.get('promotion'):
+        return 'promote'
+    if not (s.get('observation') or {}).get('final'):
+        return 'observe'
+    return 'close'
+
+
+DONE_STATUS = {'diagnose': 'diagnosed', 'propose': 'proposed', 'policy_review': 'reviewed'}
+NODES = ('capture', 'diagnose', 'propose', 'run_c', 'review', 'approve', 'promote', 'observe', 'close')
+
+
+def build(deps):
+    clock = deps.clock
+
+    def capture(s):
+        caps, waiting = [], []
+        for rid in s.get('rounds') or ():
+            cap, path = deps.capture(rid)
+            if (cap.get('published') or {}).get('state') != 'scored':
+                waiting.append(f'{rid}: {(cap.get("published") or {}).get("state")}')
+            caps.append({'round_key': cap.get('round_key'), 'round_id': rid, 'path': str(path), 'sha256': cap.get('sha256')})
+        if waiting:
+            return {'wait': 'published scores not in yet: ' + '; '.join(waiting), 'status': 'capture'}
+        return {'captures': caps, 'captures_ok': True, 'status': 'captured', 'log': _note(f'captured {len(caps)} round(s)', clock)}
+
+    def _briefs(s):
+        out = []
+        for c in s.get('captures') or ():
+            try:
+                cap = json.loads(open(c['path']).read())
+            except (OSError, ValueError):
+                continue
+            out.append({'path': c['path'], 'brief': deps.brief(cap)})
+        return out
+
+    def _model(kind, s, packet, check, field):
+        cid = s['cycle_id']
+        r = deps.sessions.request(kind, cid, packet, author='policy-graph')
+        if r.get('state') == 'refused':
+            return {'wait': f'{kind} session refused: {r.get("why")}', 'status': kind}
+        a = deps.sessions.collect(kind, cid)
+        if a is None:
+            return {'wait': f'{kind} session {r.get("state")}', 'status': kind}
+        if a.get('_failed'):
+            return {'failed': f'{kind} session failed: {a.get("_why")}'}
+        err = check(a)
+        if err:
+            return {'failed': f'{kind}: invalid answer ({err})'}
+        return {field: a, 'status': DONE_STATUS[kind], 'log': _note(f'{kind} answered', clock)}
+
+    def diagnose(s):
+        briefs = _briefs(s)
+        packet = {'task': 'diagnose', 'cycle': s['cycle_id'], 'goal': GOAL, 'captures': briefs,
+                  'focus': (briefs[-1]['brief'] if briefs else None), 'trial_store': str(CP.SMAC3),
+                  'closed_ideas': ledger(), 'roles': list(ROLES)}
+        return _model('diagnose', s, packet, check_diagnosis, 'diagnosis')
+
+    def propose(s):
+        briefs = _briefs(s)
+        focus = None
+        if s.get('captures'):
+            try:
+                focus = json.loads(open(s['captures'][-1]['path']).read())
+            except (OSError, ValueError):
+                focus = None
+        packet = {'task': 'propose', 'cycle': s['cycle_id'], 'goal': GOAL, 'diagnosis': s['diagnosis'],
+                  'captures': briefs, 'live_policy': ((focus or {}).get('live') or {}).get('policy'),
+                  'c_limits': deps.limits, 'closed_ideas': ledger(), 'roles': list(ROLES),
+                  'replayable_rounds': [c['round_key'] for c in (s.get('captures') or ())]}
+        out = _model('propose', s, packet, check_proposal, 'proposal')
+        if 'proposal' in out:
+            p = dict(out['proposal'])
+            p['proposal_id'] = 'PP_' + sha({'cycle': s['cycle_id'], 'change': p['policy_change'], 'role': p['role']})
+            p['frozen_sha256'] = sha({k: v for k, v in p.items() if not k.startswith('_')}, 64)
+            out['proposal'] = p
+        return out
+
+    def run_c(s):
+        p = s['proposal']
+        focus = s['captures'][-1] if s.get('captures') else {}
+        try:
+            fcap = json.loads(open(focus['path']).read()) if focus else {}
+        except (OSError, ValueError):
+            fcap = {}
+        inc = ((fcap.get('live') or {}).get('policy') or {})
+        ch = p['policy_change']
+        plan = s.get('c_plan') or {
+            'exp_id': 'XPOL_' + p['proposal_id'][3:], 'proposal_id': p['proposal_id'], 'role': p['role'],
+            'incumbent': {'commit': inc.get('loaded_commit'), 'switches': inc.get('switches'), 'version': inc.get('version')},
+            'candidate': {'commit': inc.get('loaded_commit'),
+                          'switches': dict(inc.get('switches') or {}, **(ch.get('env') or {})) if ch['type'] == 'env' else None,
+                          'code': ch.get('code') if ch['type'] == 'code' else None},
+            'rounds': list(p['compute_budget'].get('rounds') or ()), 'workers': p['compute_budget'].get('workers'),
+            'wall_min': p['compute_budget'].get('wall_min'), 'arms': ['incumbent', 'candidate'],
+            'choice': 'live-available scores only (the recovered key, the live target estimate)',
+            'judge': 'published key, the frozen picks only', 'reject_if': p['reject_if'], 'frozen_at': clock()}
+        if ch['type'] == 'code':
+            return {'c_plan': plan, 'wait': 'a code change: the builder implements it on a branch before the C run',
+                    'status': 'run_c'}
+        if deps.run_c is None:
+            return {'c_plan': plan, 'wait': 'the C policy replay is not built yet (milestone 2); the plan is frozen',
+                    'status': 'run_c'}
+        r = deps.run_c(plan)
+        if r.get('state') == 'done':
+            return {'c_plan': plan, 'c_result': r.get('result') or {}, 'status': 'c_done',
+                    'log': _note(f'C comparison {plan["exp_id"]} done', clock)}
+        if r.get('state') == 'failed':
+            return {'c_plan': plan, 'failed': f'C comparison failed: {r.get("why")}'}
+        return {'c_plan': plan, 'wait': f'C comparison {plan["exp_id"]}: {r.get("state")} {r.get("why") or ""}'.strip(),
+                'status': 'run_c'}
+
+    def review(s):
+        res = s.get('c_result') or {}
+        code = code_decision(res)
+        packet = {'task': 'policy_review', 'cycle': s['cycle_id'], 'goal': GOAL, 'proposal': s['proposal'],
+                  'diagnosis': s['diagnosis'], 'captures': _briefs(s), 'c_plan': s.get('c_plan'), 'c_result': res,
+                  'code_decision': code}
+        out = _model('policy_review', s, packet,
+                     lambda a: None if a.get('recommendation') in RECS else 'recommendation not ADVANCE / MORE_EVIDENCE / REJECT',
+                     'review')
+        if 'review' in out:
+            rv = dict(out['review'])
+            rv['code_decision'] = code
+            rv['decision'] = min((rv['recommendation'], code), key=RECS.index)    # lower, never raise
+            out['review'] = rv
+        return out
+
+    def approve(s):
+        p = s['proposal']
+        v = interrupt({'cycle': s['cycle_id'], 'proposal_id': p['proposal_id'], 'role': p['role'],
+                       'change': p['policy_change'], 'mechanism': p['mechanism'], 'reject_if': p['reject_if'],
+                       'c_result': s.get('c_result'), 'review': {k: s['review'].get(k) for k in
+                                                                 ('decision', 'recommendation', 'why', 'checks')},
+                       'ask': 'Approve a full-fleet trial of this policy version (loaded after a submission)?'})
+        v = dict(v or {})
+        ok = bool(v.get('approved')) and bool(v.get('by')) and bool(v.get('ref'))
+        return {'approval': {'approved': ok, 'by': v.get('by'), 'ref': v.get('ref'), 'at': clock(),
+                             'raw': v if not ok and v.get('approved') else None},
+                'status': 'approved' if ok else 'not approved', 'log': _note(f'approval: {ok} by {v.get("by")}', clock)}
+
+    def promote(s):
+        if deps.promote is None:
+            return {'wait': 'promotion is not built yet (milestone 3)', 'status': 'promote'}
+        r = deps.promote(s)
+        if r.get('wait'):
+            return {'wait': r['wait'], 'status': 'promote'}
+        return {'promotion': r, 'status': 'promoted', 'log': _note(f'promoted {r.get("bundle_id")}', clock)}
+
+    def observe(s):
+        if deps.observe is None:
+            return {'wait': 'observation is not built yet (milestone 3)', 'status': 'observe'}
+        r = deps.observe(s)
+        if not r.get('final'):
+            return {'observation': r, 'wait': r.get('why') or 'observing the trial rounds', 'status': 'observe'}
+        return {'observation': r, 'status': 'observed', 'log': _note(f'observed: {r.get("verdict")}', clock)}
+
+    def close(s):
+        why = s.get('failed')
+        if not why:
+            rv = s.get('review') or {}
+            if rv and rv.get('decision') != 'ADVANCE':
+                why = f'review: {rv.get("decision")} ({rv.get("why")})'
+            elif s.get('approval') and not s['approval'].get('approved'):
+                why = f'not approved by {s["approval"].get("by")}'
+            else:
+                why = f'observed: {(s.get("observation") or {}).get("verdict")}'
+        rec = {'cycle': s.get('cycle_id'), 'at': clock(), 'why': why,
+               'opportunity': (s.get('diagnosis') or {}).get('opportunity'),
+               'role': (s.get('proposal') or s.get('diagnosis') or {}).get('role'),
+               'change': (s.get('proposal') or {}).get('policy_change'),
+               'proposal_id': (s.get('proposal') or {}).get('proposal_id'),
+               'c_result': s.get('c_result'), 'decision': (s.get('review') or {}).get('decision')}
+        policy_dir().mkdir(parents=True, exist_ok=True)
+        with open(ledger_path(), 'a') as f:
+            f.write(json.dumps(rec, default=str) + '\n')
+        return {'closed': {'why': why, 'at': clock()}, 'status': 'closed', 'log': _note(f'closed: {why}', clock)}
+
+    g = StateGraph(Cycle)
+    for name, fn in (('capture', capture), ('diagnose', diagnose), ('propose', propose), ('run_c', run_c),
+                     ('review', review), ('approve', approve), ('promote', promote), ('observe', observe),
+                     ('close', close)):
+        g.add_node(name, fn)
+    targets = list(NODES) + [END]
+    g.add_conditional_edges(START, route, targets)
+    for name in NODES:
+        if name == 'close':
+            g.add_edge('close', END)
+        else:
+            g.add_conditional_edges(name, route, targets)
+    return g
+
+
+def code_decision(res):
+    """The code's decision from the C evidence: ADVANCE when the candidate's frozen pick beat the incumbent's at the
+    published key on more than half of the replayed rounds and on average; no evidence: MORE_EVIDENCE."""
+    rows = [r for r in (res.get('rounds') or ()) if r.get('candidate') is not None and r.get('incumbent') is not None]
+    if not rows:
+        return 'MORE_EVIDENCE'
+    d = [float(r['candidate']) - float(r['incumbent']) for r in rows]
+    wins = sum(1 for x in d if x > 1e-9)
+    if wins * 2 > len(d) and sum(d) / len(d) > 0:
+        return 'ADVANCE'
+    return 'REJECT'
+
+
+class Loop:
+    """The compiled graph on its SQLite checkpoints, and the operator's verbs."""
+
+    def __init__(self, deps, db=None):
+        self.deps = deps
+        db = db or (policy_dir() / 'graph.db')
+        policy_dir().mkdir(parents=True, exist_ok=True)
+        self.con = sqlite3.connect(str(db), check_same_thread=False)
+        self.app = build(deps).compile(checkpointer=SqliteSaver(self.con))
+
+    @staticmethod
+    def cfg(cid):
+        return {'configurable': {'thread_id': cid}}
+
+    def state(self, cid):
+        st = self.app.get_state(self.cfg(cid))
+        vals = dict(st.values or {})
+        ints = [i.value for t in (st.tasks or ()) for i in (getattr(t, 'interrupts', None) or ())]
+        return vals, list(st.next or ()), ints
+
+    def start(self, cid, rounds):
+        """A new cycle (idempotent: an existing thread is only resumed)."""
+        vals, _nxt, _ints = self.state(cid)
+        if vals.get('cycle_id'):
+            return self.advance(cid)
+        self.app.invoke({'cycle_id': cid, 'rounds': list(rounds), 'status': 'new',
+                         'log': _note(f'cycle {cid} on {len(rounds)} round(s)', self.deps.clock)}, self.cfg(cid))
+        return self.state(cid)
+
+    def advance(self, cid):
+        """One tick of a cycle: nothing while it waits for an approval; else from its first unfinished step."""
+        vals, nxt, ints = self.state(cid)
+        if ints or vals.get('closed'):
+            return vals, nxt, ints
+        self.app.invoke({'wait': ''}, self.cfg(cid))
+        return self.state(cid)
+
+    def decide(self, cid, approved, by, ref):
+        """The operator's answer to a pending approval."""
+        _vals, _nxt, ints = self.state(cid)
+        if not ints:
+            raise ValueError(f'{cid} has no pending approval')
+        self.app.invoke(Command(resume={'approved': bool(approved), 'by': by, 'ref': ref}), self.cfg(cid))
+        return self.state(cid)

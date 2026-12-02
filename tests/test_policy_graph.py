@@ -1,0 +1,283 @@
+"""The policy loop (Boris 2026-12-02 "build a LangGraph agent that learns how to select and develop several search areas
+... Capture, Diagnose, Propose, Run on C, Review and promote"): sa_auto/policy.
+
+Capture: the published join (ours against the best competing miner, Miracle never a competitor, margin and outcome), the
+round-best curve with the minute-5 checkpoint, the manifest mapping. Graph: a cycle waits for the published scores, the
+model answers and the C run; resumes from its checkpoint after a crash; an approval is an interrupt that only a named
+answer with the operator's words resumes; the reviewer can lower the code's decision, never raise it; failures and
+rejections are written to the ledger; stable ids across resumes. Driver: one cycle before its approval at a time."""
+import json
+import time
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip('langgraph')
+
+from sa_auto.policy import capture as CP  # noqa: E402
+from sa_auto.policy import graph as G  # noqa: E402
+from sa_auto.policy.sessions import PolicySessions, ANSWER  # noqa: E402
+
+APOLLO, MIRACLE = '5GE7LUosU7Ro7mCZxTAmDwSmjQAnBJcTaMEs41bNXGTa2Ega', '5EP7RNpqmyeEfTnXH1DZ3gzaBz6Ry73TUcwmFs7BtAB58suo'
+RID = '2026-12-02T15:54:00+00:00'
+
+
+# ---- capture -------------------------------------------------------------------------------------------------------
+def _api(scores, status='completed'):
+    def get(url, timeout=45):
+        if url.endswith('/scores'):
+            return {'scores': scores}
+        return [{'round_id': RID, 'status': status}]
+    return get
+
+
+def _row(score, hk=None, sid=None, val='v1'):
+    return {'status': 'scored', 'miner_hotkey': hk, 'submission_id': sid or f's_{hk or score}_{val}',
+            'metrics': {'advanced_score': score, 'fp_per_target': 1.0, 'region_fp_total': 500}}
+
+
+def test_the_published_join_measures_us_against_the_best_other_miner_and_never_against_miracle():
+    rows = [_row(90.10, MIRACLE), _row(90.07, APOLLO), _row(90.08, '5Other1'), _row(90.08, '5Other1', val='v2'),
+            _row(90.05, '5Other2')]
+    out = CP.published(RID, {}, get=_api(rows))
+    assert out['state'] == 'scored' and out['n_miners'] == 4 and out['revealed']
+    assert out['ours']['apollo']['score'] == 90.07 and out['ours']['miracle']['score'] == 90.10
+    assert out['best_competitor']['score'] == 90.08 and out['margin'] == pytest.approx(-0.01) and out['outcome'] == 'loss'
+    won = CP.published(RID, {}, get=_api([_row(90.2, APOLLO), _row(90.1, '5Other')]))
+    assert won['outcome'] == 'win' and won['margin'] == pytest.approx(0.1)
+    tie = CP.published(RID, {}, get=_api([_row(90.1, APOLLO), _row(90.1, '5Other')]))
+    assert tie['outcome'] == 'tie'
+
+
+def test_before_the_identity_reveal_our_rows_are_found_by_submission_id():
+    rows = [_row(88.0, None, 'sub-ours'), _row(88.5, None, 'sub-them'), _row(88.7, None, 'sub-miracle')]
+    out = CP.published(RID, {'sub-ours': 'apollo', 'sub-miracle': 'miracle'}, get=_api(rows))
+    assert not out['revealed'] and out['best_competitor']['score'] == 88.5 and out['margin'] == pytest.approx(-0.5)
+    assert CP.published(RID, {}, get=_api([]))['state'] == 'pending'
+    assert CP.published('2020-01-01T00:00:00+00:00', {}, get=_api(rows))['state'] == 'absent'
+
+
+def test_the_round_best_curve_has_the_minute_five_checkpoint_and_the_steps_their_source(tmp_path, monkeypatch):
+    monkeypatch.setattr(CP, 'SMAC3', tmp_path)
+    t0 = CP.t_of(RID)
+    d = tmp_path / 'round_x'
+    d.mkdir()
+    rows = [('sobol', 2.5, 80.0), ('sobol', 4.0, 81.0), ('polish', 4.5, 80.5), ('smac3', 6.0, 82.0),
+            ('smac3', 30.0, 82.5), ('polish', 31.0, None)]
+    with open(d / 'trials.jsonl', 'w') as f:
+        f.write(json.dumps({'event': 'LAUNCH', 'generator': 'sobol'}) + '\n')
+        for gen, m, sc in rows:
+            f.write(json.dumps({'event': 'DONE', 'generator': gen, 'finish_ts': t0 + 60 * m, 'score': sc,
+                                'failed': sc is None, 'runtime_s': 10.0, 'config_id': f'{gen}{m}'}) + '\n')
+    s = CP.search_story('round_x', t0)
+    curve = dict(s['curve'])
+    assert curve[2] is None and curve[3] == 80.0 and curve[5] == 81.0 and s['minute5'] == 81.0 and curve[7] == 82.0
+    assert s['final_local'] == 82.5 and s['final_source'] == 'smac3' and s['final_minute'] == 30.0
+    assert [(x['source'], x['score']) for x in s['steps']] == [('sobol', 80.0), ('sobol', 81.0), ('smac3', 82.0),
+                                                               ('smac3', 82.5)]
+    assert s['by_source']['polish'] == {'evaluations': 2, 'failed': 1, 'worker_s': 20.0}
+
+
+def test_the_manifest_of_a_round_is_its_start_minute_in_utc():
+    assert CP.manifest_dir('2026-12-02T18:18:00+00:00').name == '2026-12-02T18-18-00Z'
+
+
+# ---- the graph -----------------------------------------------------------------------------------------------------
+class Rig:
+    """A fake world: captures that turn scored on demand, file-backend sessions, a C run that finishes on demand."""
+
+    def __init__(self, home):
+        self.home = home
+        self.scored = {}
+        self.c_calls = []
+        self.c_done = None
+        self.promoted, self.observed = [], []
+
+    def capture(self, rid, force=False, get=None, story=True):
+        rk = 'round_' + str(abs(hash(rid)))[:16].ljust(16, '0')
+        cap = {'round_id': rid, 'round_key': rk, 'region': 'chr1:1-2', 'sha256': 'x' + rk,
+               'live': {'policy': {'loaded_commit': 'abc', 'switches': {'MINOS_V2_SEEDGEN_DEV': '1'}, 'version': 'P_1'}},
+               'published': {'state': 'scored' if self.scored.get(rid) else 'pending', 'margin': -0.01},
+               'search': {'curve': [[5, 80.0]]}}
+        path = CP.captures_dir() / f'{rk}.json'
+        CP.write_json_atomic(path, cap)
+        return cap, path
+
+    def run_c(self, plan):
+        self.c_calls.append(plan['exp_id'])
+        if self.c_done is None:
+            return {'state': 'running'}
+        return {'state': 'done', 'result': self.c_done}
+
+    def promote(self, s):
+        self.promoted.append(s['proposal']['proposal_id'])
+        return {'bundle_id': 'PB_' + s['proposal']['proposal_id'][3:], 'loader': '/x/load.sh', 'armed': False}
+
+    def observe(self, s):
+        self.observed.append(1)
+        return {'final': True, 'verdict': 'KEEP', 'rounds': 3}
+
+    def loop(self, **kw):
+        deps = G.Deps(PolicySessions(backend='file'), capture=self.capture, brief=lambda c: {'round': c['round_id']},
+                      run_c=kw.get('run_c', self.run_c), promote=self.promote, observe=self.observe, limits={'x': 1})
+        return G.Loop(deps, db=self.home / 'policy' / 'graph.db')
+
+
+def answer(home, cid, kind, obj):
+    d = Path(home) / 'handoffs' / cid
+    d.mkdir(parents=True, exist_ok=True)
+    (d / ANSWER[kind]).write_text(json.dumps(obj))
+
+
+DIAG = {'opportunity': 'a high-core parent entered at minute 14 and got no descendants', 'role': 'area_refinement',
+        'decision': {'what': 'no follow-ups', 'minute': 14, 'time_left_min': 50}, 'evidence': [{'fact': 'f', 'observed': True}],
+        'claim': {'text': 'its children would have won', 'status': 'UNTESTED_CLAIM'}}
+PROP = {'policy_change': {'type': 'env', 'env': {'MINOS_V2_SEEDGEN_DEV_GEN2': '1'}}, 'role': 'area_refinement',
+        'mechanism': 'grandchildren from the best child', 'compute_budget': {'rounds': ['round_a'], 'workers': 20, 'wall_min': 30},
+        'reject_if': 'the candidate loses on 2 of 3 rounds', 'expected': '+0.01'}
+
+
+def test_a_cycle_walks_capture_diagnose_propose_c_review_approval_promote_observe_and_closes(home):
+    rig = Rig(home)
+    lp = rig.loop()
+    cid = 'PC_aaaa'
+    vals, nxt, ints = lp.start(cid, [RID])
+    assert vals['wait'].startswith('published scores not in yet') and vals['status'] == 'capture'
+    rig.scored[RID] = True
+    vals, _, _ = lp.advance(cid)
+    assert vals['captures_ok'] and vals['wait'] == 'diagnose session pending'
+    assert (home / 'handoffs' / cid / 'diagnose_packet.json').exists()
+    answer(home, cid, 'diagnose', DIAG)
+    vals, _, _ = lp.advance(cid)
+    assert vals['diagnosis']['role'] == 'area_refinement' and vals['wait'] == 'propose session pending'
+    pk = json.loads((home / 'handoffs' / cid / 'propose_packet.json').read_text())
+    assert pk['diagnosis']['opportunity'] == DIAG['opportunity'] and pk['live_policy']['version'] == 'P_1'
+    answer(home, cid, 'propose', PROP)
+    vals, _, _ = lp.advance(cid)
+    pid = vals['proposal']['proposal_id']
+    assert pid.startswith('PP_') and vals['c_plan']['exp_id'] == 'XPOL_' + pid[3:]
+    assert vals['c_plan']['candidate']['switches'] == {'MINOS_V2_SEEDGEN_DEV': '1', 'MINOS_V2_SEEDGEN_DEV_GEN2': '1'}
+    assert vals['wait'].startswith('C comparison XPOL_')
+    lp.advance(cid)
+    assert rig.c_calls == ['XPOL_' + pid[3:]] * 2                 # the same stable id on every tick
+    rig.c_done = {'rounds': [{'round': 'round_a', 'incumbent': 85.0, 'candidate': 85.1}]}
+    vals, _, _ = lp.advance(cid)
+    assert vals['c_result'] and vals['wait'] == 'policy_review session pending'
+    answer(home, cid, 'policy_review', {'recommendation': 'ADVANCE', 'why': 'w', 'checks': {}})
+    vals, nxt, ints = lp.advance(cid)
+    assert vals['review']['decision'] == 'ADVANCE' and nxt == ['approve'] and ints and ints[0]['proposal_id'] == pid
+    vals, nxt, ints = lp.advance(cid)                             # a tick never answers an approval
+    assert nxt == ['approve'] and not rig.promoted
+    vals, nxt, ints = lp.decide(cid, True, 'Boris', 'yes, trial it')
+    assert vals['approval']['approved'] and rig.promoted == [pid] and rig.observed == [1]
+    assert vals['closed'] and vals['status'] == 'closed'
+    led = [json.loads(l) for l in open(G.ledger_path())]
+    assert led[-1]['cycle'] == cid and led[-1]['proposal_id'] == pid and 'KEEP' in led[-1]['why']
+    assert lp.advance(cid)[0]['closed']                           # a closed cycle stays closed
+
+
+def test_a_new_process_resumes_the_cycle_from_its_checkpoint(home):
+    rig = Rig(home)
+    rig.scored[RID] = True
+    lp = rig.loop()
+    lp.start('PC_bbbb', [RID])
+    answer(home, 'PC_bbbb', 'diagnose', DIAG)
+    lp.advance('PC_bbbb')
+    lp.con.close()                                                # the process dies
+    lp2 = rig.loop()
+    vals, _, _ = lp2.state('PC_bbbb')
+    assert vals['diagnosis']['opportunity'] == DIAG['opportunity'] and vals['wait'] == 'propose session pending'
+    answer(home, 'PC_bbbb', 'propose', PROP)
+    vals, _, _ = lp2.advance('PC_bbbb')
+    assert vals['proposal']['proposal_id'] and vals['c_plan']
+
+
+def test_an_invalid_answer_closes_the_cycle_and_is_written_to_the_ledger(home):
+    rig = Rig(home)
+    rig.scored[RID] = True
+    lp = rig.loop()
+    lp.start('PC_cccc', [RID])
+    answer(home, 'PC_cccc', 'diagnose', dict(DIAG, claim={'text': 'x', 'status': 'PROVEN'}))
+    vals, _, _ = lp.advance('PC_cccc')
+    assert vals['closed'] and 'invalid answer' in vals['closed']['why']
+    led = [json.loads(l) for l in open(G.ledger_path())]
+    assert led[-1]['cycle'] == 'PC_cccc' and 'UNTESTED_CLAIM' in led[-1]['why']
+
+
+def _to_review(home, rig, cid, c_done, rec):
+    rig.scored[RID] = True
+    rig.c_done = c_done
+    lp = rig.loop()
+    lp.start(cid, [RID])
+    answer(home, cid, 'diagnose', DIAG)
+    answer(home, cid, 'propose', PROP)
+    answer(home, cid, 'policy_review', {'recommendation': rec, 'why': 'r', 'checks': {}})
+    return lp, lp.advance(cid)
+
+
+def test_the_reviewer_lowers_the_codes_decision_and_never_raises_it(home):
+    lost = {'rounds': [{'incumbent': 85.1, 'candidate': 85.0}, {'incumbent': 85.1, 'candidate': 85.2},
+                       {'incumbent': 85.1, 'candidate': 85.0}]}
+    _lp, (vals, nxt, ints) = _to_review(home, Rig(home), 'PC_dddd', lost, 'ADVANCE')
+    assert vals['review']['code_decision'] == 'REJECT' and vals['review']['decision'] == 'REJECT'
+    assert vals['closed'] and not ints and 'review: REJECT' in vals['closed']['why']
+    won = {'rounds': [{'incumbent': 85.0, 'candidate': 85.2}]}
+    _lp, (vals, nxt, ints) = _to_review(home, Rig(home), 'PC_eeee', won, 'MORE_EVIDENCE')
+    assert vals['review']['code_decision'] == 'ADVANCE' and vals['review']['decision'] == 'MORE_EVIDENCE'
+    assert vals['closed'] and not ints
+
+
+def test_an_approval_needs_a_name_and_the_operators_words(home):
+    rig = Rig(home)
+    lp, (vals, nxt, ints) = _to_review(home, rig, 'PC_ffff', {'rounds': [{'incumbent': 85.0, 'candidate': 85.2}]},
+                                       'ADVANCE')
+    assert ints
+    vals, nxt, ints = lp.decide('PC_ffff', True, 'Boris', '')
+    assert not vals['approval']['approved'] and vals['closed'] and not rig.promoted
+    with pytest.raises(ValueError):
+        lp.decide('PC_ffff', True, 'Boris', 'yes')
+
+
+def test_a_code_change_waits_for_the_builder_and_no_c_run_starts(home):
+    rig = Rig(home)
+    rig.scored[RID] = True
+    lp = rig.loop()
+    lp.start('PC_gggg', [RID])
+    answer(home, 'PC_gggg', 'diagnose', DIAG)
+    answer(home, 'PC_gggg', 'propose', dict(PROP, policy_change={'type': 'code', 'code': 'a new opening rule'}))
+    vals, _, _ = lp.advance('PC_gggg')
+    assert vals['wait'].startswith('a code change') and vals['c_plan']['candidate']['code'] and rig.c_calls == []
+
+
+def test_without_the_c_replay_the_plan_is_frozen_and_the_cycle_waits(home):
+    rig = Rig(home)
+    rig.scored[RID] = True
+    lp = rig.loop(run_c=None)
+    lp.start('PC_hhhh', [RID])
+    answer(home, 'PC_hhhh', 'diagnose', DIAG)
+    answer(home, 'PC_hhhh', 'propose', PROP)
+    vals, _, _ = lp.advance('PC_hhhh')
+    assert 'not built yet' in vals['wait'] and vals['c_plan']['judge'].startswith('published key')
+
+
+# ---- the driver ----------------------------------------------------------------------------------------------------
+def test_the_driver_runs_one_cycle_before_its_approval_at_a_time(home, monkeypatch):
+    from sa_auto.policy import cli as CLI
+    rig = Rig(home)
+    rids = ['2026-12-02T15:54:00+00:00', '2026-12-02T17:06:00+00:00', '2026-12-02T18:18:00+00:00']
+    for r in rids:
+        rig.scored[r] = True
+    monkeypatch.setattr(CP, 'round_ids', lambda since_ts=None: list(rids))
+    monkeypatch.setattr(CP, 'capture', rig.capture)
+    lp = rig.loop()
+    out = CLI.tick(lp, since='2026-12-02T00:00:00+00:00', max_captures=10, log=lambda *a: None)
+    cid = out['started']
+    assert cid and len(CLI.registry()[cid]['rounds']) == 3
+    out2 = CLI.tick(lp, since='2026-12-02T00:00:00+00:00', max_captures=10, log=lambda *a: None)
+    assert out2['started'] is None                               # the first cycle is still before its approval
+    answer(home, cid, 'diagnose', dict(DIAG, claim={'text': 'x', 'status': 'BAD'}))
+    rids.append('2026-12-02T19:30:00+00:00')
+    rig.scored[rids[-1]] = True
+    out3 = CLI.tick(lp, since='2026-12-02T00:00:00+00:00', max_captures=10, log=lambda *a: None)
+    assert out3['advanced'][cid]['closed'] and out3['started'] and out3['started'] != cid
+    assert CLI.registry()[out3['started']]['rounds'] == [rids[-1]]

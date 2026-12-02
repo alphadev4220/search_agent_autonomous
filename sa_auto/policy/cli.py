@@ -1,0 +1,150 @@
+"""The policy loop's driver and operator verbs.
+
+  python -m sa_auto.policy.cli tick [--since ISO] [--captures N]   capture new revealed rounds, advance every cycle,
+                                                                    start the next one when none is before its approval
+  python -m sa_auto.policy.cli status                               every cycle: where it stands, what it waits for
+  python -m sa_auto.policy.cli show <cycle>                         one cycle's state (diagnosis, proposal, C plan, ...)
+  python -m sa_auto.policy.cli approve <cycle> --by NAME --ref "their words"     answer a pending approval: yes
+  python -m sa_auto.policy.cli reject  <cycle> --by NAME --ref "their words"     answer a pending approval: no
+
+ONE CYCLE AT A TIME before its approval (diagnose, propose, run on C, review): the model sessions and the C comparisons
+are the scarce resources (the governor's 30 sessions a day, one C experiment at a time). Every revealed round is still
+captured (code, no model), and a new cycle reads the scored captures no earlier cycle used, the newest as its focus.
+"""
+import argparse
+import json
+import sys
+import time
+
+from .. import config as C
+from . import capture as CP
+from . import graph as G
+
+#: the loop's first round: rounds before it are never cycles of their own (they stay readable as captures)
+DEFAULT_SINCE = '2026-12-02T00:00:00+00:00'
+CYCLE_ROUNDS = 6
+
+
+def registry_path():
+    return G.policy_dir() / 'cycles.json'
+
+
+def registry():
+    try:
+        return json.loads(registry_path().read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def save_registry(reg):
+    CP.write_json_atomic(registry_path(), reg)
+
+
+def real_loop():
+    from ..store import Store
+    from ..governor import Governor
+    from .sessions import PolicySessions
+    st = Store()
+    gov = Governor(st)
+    lim = (gov.profile or {}).get('limits') or {}
+    deps = G.Deps(PolicySessions(backend='claude', governor=gov),
+                  limits={k: lim.get(k) for k in ('c_max_cpu_threads', 'c_max_hours_per_experiment',
+                                                    'c_max_evals_per_experiment', 'c_max_hours_per_day')})
+    return G.Loop(deps)
+
+
+def pre_approval(vals, ints):
+    """A cycle still using the scarce resources: open, not waiting for an approval, not yet approved."""
+    return not vals.get('closed') and not ints and not vals.get('approval')
+
+
+def tick(loop, since=DEFAULT_SINCE, max_captures=4, log=print):
+    out = {'captured': [], 'advanced': {}, 'started': None}
+    # 1. captures: the newest frozen rounds first, each until its published scores are in
+    have = {}
+    for p in CP.captures_dir().glob('round_*.json'):
+        try:
+            c = json.loads(p.read_text())
+            have[c['round_id']] = (c.get('published') or {}).get('state')
+        except (OSError, ValueError, KeyError):
+            continue
+    todo = [r for r in reversed(CP.round_ids(since_ts=CP.t_of(since))) if have.get(r) != 'scored']
+    for rid in todo[:max_captures]:
+        try:
+            cap, _p = CP.capture(rid, force=True)
+            have[rid] = (cap.get('published') or {}).get('state')
+            out['captured'].append((rid, have[rid]))
+        except Exception as e:  # noqa: BLE001 -- one round's capture never stops the loop
+            out['captured'].append((rid, f'error {type(e).__name__}: {e}'))
+    # 2. every cycle one step further
+    reg = registry()
+    busy = False
+    for cid in sorted(reg):
+        vals, nxt, ints = loop.advance(cid)
+        out['advanced'][cid] = {'status': vals.get('status'), 'wait': vals.get('wait'), 'next': nxt,
+                                'approval_pending': bool(ints), 'closed': bool(vals.get('closed'))}
+        busy |= pre_approval(vals, ints)
+    # 3. the next cycle, when none is before its approval
+    if not busy:
+        used = {r for c in reg.values() for r in c.get('rounds') or ()}
+        scored = sorted(r for r, st in have.items() if st == 'scored' and CP.t_of(r) >= CP.t_of(since))
+        fresh = [r for r in scored if r not in used]
+        if fresh:
+            rounds = fresh[-CYCLE_ROUNDS:]
+            cap = json.loads((CP.captures_dir() / f'{_rk(rounds[-1])}.json').read_text())
+            cid = 'PC_' + cap['round_key'][6:14]
+            reg[cid] = {'rounds': rounds, 'created': time.time()}
+            save_registry(reg)
+            vals, nxt, ints = loop.start(cid, rounds)
+            out['started'] = cid
+            out['advanced'][cid] = {'status': vals.get('status'), 'wait': vals.get('wait'), 'next': nxt,
+                                    'approval_pending': bool(ints), 'closed': bool(vals.get('closed'))}
+    log(json.dumps(out, default=str, indent=1))
+    return out
+
+
+def _rk(round_id):
+    for p in CP.captures_dir().glob('round_*.json'):
+        try:
+            c = json.loads(p.read_text())
+        except (OSError, ValueError):
+            continue
+        if c.get('round_id') == round_id:
+            return c['round_key']
+    raise KeyError(round_id)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog='sa_auto.policy.cli')
+    sub = ap.add_subparsers(dest='cmd', required=True)
+    t = sub.add_parser('tick')
+    t.add_argument('--since', default=DEFAULT_SINCE)
+    t.add_argument('--captures', type=int, default=4)
+    sub.add_parser('status')
+    s = sub.add_parser('show')
+    s.add_argument('cycle')
+    for verb in ('approve', 'reject'):
+        a = sub.add_parser(verb)
+        a.add_argument('cycle')
+        a.add_argument('--by', required=True)
+        a.add_argument('--ref', required=True)
+    args = ap.parse_args(argv)
+    loop = real_loop()
+    if args.cmd == 'tick':
+        tick(loop, since=args.since, max_captures=args.captures)
+    elif args.cmd == 'status':
+        for cid in sorted(registry()):
+            vals, nxt, ints = loop.state(cid)
+            print(f'{cid}: {vals.get("status")}' + (f' -- waits: {vals["wait"]}' if vals.get('wait') else '')
+                  + (' -- APPROVAL PENDING' if ints else '') + (f' -- closed: {vals["closed"]["why"]}' if vals.get('closed') else ''))
+    elif args.cmd == 'show':
+        vals, nxt, ints = loop.state(args.cycle)
+        print(json.dumps({'state': vals, 'next': nxt, 'interrupts': ints}, default=str, indent=1))
+    else:
+        vals, nxt, ints = loop.decide(args.cycle, args.cmd == 'approve', args.by, args.ref)
+        print(json.dumps({'status': vals.get('status'), 'approval': vals.get('approval'), 'next': nxt}, default=str, indent=1))
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

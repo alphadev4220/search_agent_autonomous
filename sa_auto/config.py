@@ -58,6 +58,14 @@ MODEL_POLICY = {
                   'uses': 'experiment interpretation: the follow-up plan from the parent evidence'},
     'review': {'model': 'claude-opus-5-5', 'effort': 'high',
                'uses': 'independent review of the frozen protocol and the raw evidence'},
+    # THE POLICY LOOP (Boris 2026-12-02 "Use the configured Claude model for diagnosis, proposals, and independent
+    # review"): sa_auto/policy -- three more separate sessions, same model and effort
+    'diagnose': {'model': 'claude-opus-5-5', 'effort': 'high',
+                 'uses': 'policy loop: one missed opportunity in a captured round, observed vs untested'},
+    'propose': {'model': 'claude-opus-5-5', 'effort': 'high',
+                'uses': 'policy loop: one versioned policy change, its mechanism, budget and rejection result'},
+    'policy_review': {'model': 'claude-opus-5-5', 'effort': 'high',
+                      'uses': 'policy loop: independent review of a proposal and its C evidence'},
 }
 #: sessions per experiment per kind: a model is consulted per experiment step, never per configuration
 MAX_SESSIONS_PER_EXPERIMENT_KIND = 1
