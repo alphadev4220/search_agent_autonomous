@@ -308,6 +308,8 @@ class PolicyReplay:
         return C.ROOT / 'policy' / 'replays' / f'{exp_id}.json'
 
     def __call__(self, plan):
+        if plan.get('tree') and plan['tree'] != self.tree:    # a built code change: the builder's tree on C
+            return PolicyReplay(plan['tree'], self.lanes, self.wall_min, self.seed, self.log)(dict(plan, tree=None))
         p = self._path(plan['exp_id'])
         st = json.loads(p.read_text()) if p.exists() else None
         if st is None:

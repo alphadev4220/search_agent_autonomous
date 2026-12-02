@@ -136,6 +136,15 @@ def main(argv=None):
     sub.add_parser('status')
     s = sub.add_parser('show')
     s.add_argument('cycle')
+    r = sub.add_parser('redo')
+    r.add_argument('cycle')
+    r.add_argument('--step', required=True, choices=('diagnose', 'propose', 'run_c', 'review'))
+    r.add_argument('--why', required=True)
+    b = sub.add_parser('built')
+    b.add_argument('cycle')
+    b.add_argument('--commit', required=True)
+    b.add_argument('--tree', required=True, help='the replay tree on C, trees/<commit>')
+    b.add_argument('--switch', action='append', required=True, help='K=V that switches the change on (repeatable)')
     d = sub.add_parser('close')
     d.add_argument('cycle')
     d.add_argument('--defect', required=True, help='what was wrong with its evidence')
@@ -162,6 +171,13 @@ def main(argv=None):
     elif args.cmd == 'show':
         vals, nxt, ints = loop.state(args.cycle)
         print(json.dumps({'state': vals, 'next': nxt, 'interrupts': ints}, default=str, indent=1))
+    elif args.cmd == 'redo':
+        vals, nxt, ints = loop.redo(args.cycle, args.step, args.why)
+        print(json.dumps({'status': vals.get('status'), 'wait': vals.get('wait')}, default=str, indent=1))
+    elif args.cmd == 'built':
+        sw = dict(x.split('=', 1) for x in args.switch)
+        vals, nxt, ints = loop.built(args.cycle, args.commit, args.tree, sw)
+        print(json.dumps({'status': vals.get('status'), 'wait': vals.get('wait')}, default=str, indent=1))
     elif args.cmd == 'close':
         vals, nxt, ints = loop.close_defect(args.cycle, args.defect)
         reg = registry()

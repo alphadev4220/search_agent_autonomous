@@ -105,6 +105,7 @@ class Rig:
 
     def run_c(self, plan):
         self.c_calls.append(plan['exp_id'])
+        self.last_plan = plan
         if self.c_done is None:
             return {'state': 'running'}
         return {'state': 'done', 'result': self.c_done}
@@ -363,3 +364,58 @@ def test_a_smoke_run_advances_only_when_it_ran_clean_and_its_mechanism_fired():
     assert G.code_decision({'kind': 'smoke', 'ok': True, 'fired': None}) == 'ADVANCE'     # no marker: the reviewer judges
     assert G.code_decision({'kind': 'smoke', 'ok': True, 'fired': False}) == 'REJECT'
     assert G.code_decision({'kind': 'smoke', 'ok': False, 'fired': True}) == 'REJECT'
+
+
+
+# ---- operator verbs: redo a step, register a built code change; the sessions' read access -------------------------
+def test_an_operator_redoes_a_step_and_its_session_files_are_archived(home):
+    rig = Rig(home)
+    rig.scored[RID] = True
+    lp = rig.loop()
+    lp.start('PC_redo', [RID])
+    answer(home, 'PC_redo', 'diagnose', DIAG)
+    answer(home, 'PC_redo', 'propose', PROP)
+    vals, _, _ = lp.advance('PC_redo')
+    first = vals['proposal']['proposal_id']
+    vals, _, _ = lp.redo('PC_redo', 'propose', 'the proposer could not read the code')
+    assert not vals.get('proposal') and vals['wait'] == 'propose session pending' and vals['diagnosis']
+    assert (home / 'handoffs' / 'PC_redo' / 'redo_1' / 'proposal.json').exists()
+    answer(home, 'PC_redo', 'propose', dict(PROP, mechanism='another mechanism', policy_change={
+        'type': 'env', 'env': {'MINOS_V2_OTHER': '2'}}))
+    vals, _, _ = lp.advance('PC_redo')
+    assert vals['proposal']['proposal_id'] != first and vals['c_plan']['candidate']['env_change'] == {'MINOS_V2_OTHER': '2'}
+
+
+def test_a_code_change_runs_on_c_once_the_builder_registers_its_commit_and_switch(home):
+    rig = Rig(home)
+    rig.scored[RID] = True
+    lp = rig.loop()
+    lp.start('PC_code', [RID])
+    answer(home, 'PC_code', 'diagnose', DIAG)
+    answer(home, 'PC_code', 'propose', dict(PROP, policy_change={'type': 'code', 'code': 'an elite restart'}))
+    vals, _, _ = lp.advance('PC_code')
+    assert vals['wait'].startswith('a code change') and rig.c_calls == []
+    with pytest.raises(ValueError):
+        lp.built('PC_code', 'abc1234', '/c/trees/abc1234', {})
+    vals, _, _ = lp.built('PC_code', 'abc1234', '/c/trees/abc1234', {'MINOS_V2_SUPPLY_RESTART_ELITE': '1'})
+    assert rig.c_calls and rig.last_plan['tree'] == '/c/trees/abc1234'
+    assert rig.last_plan['candidate']['env_change'] == {'MINOS_V2_SUPPLY_RESTART_ELITE': '1'}
+    assert rig.last_plan['candidate']['built_commit'] == 'abc1234'
+
+
+def test_the_sessions_read_the_miner_tree_and_the_trial_stores(home):
+    from sa_auto.policy import sessions as PS
+    seen = []
+
+    class Gov:
+        def model_allowed(self, kind):
+            return True, 'ok'
+
+        def charge_model_start(self, *a):
+            pass
+    ps = PS.PolicySessions(backend='claude', governor=Gov(), popen=lambda argv, **k: seen.append(argv))
+    assert ps.request('diagnose', 'PC_argv', {'x': 1})['state'] == 'started'
+    argv = seen[0]
+    i = argv.index('--add-dir')
+    assert argv[i + 1:i + 1 + len(PS.READ_DIRS)] == list(PS.READ_DIRS) and argv[i + 1 + len(PS.READ_DIRS)] == '--model'
+    assert '/mnt/work/minos_subnet' in PS.READ_DIRS and argv[argv.index('--agent') + 1] == 'policy-diagnoser'

@@ -157,14 +157,17 @@ def promote(s, replay_commit):
     """-> the promotion record, or {'wait': why}."""
     p = s['proposal']
     ch = p['policy_change']
-    if ch.get('type') != 'env':
+    cand = (s.get('c_plan') or {}).get('candidate') or {}
+    if ch.get('type') != 'env' and not cand.get('built_commit'):
         return {'wait': 'a code change: the builder\'s branch and its loader come first'}
-    env = {k: str(v) for k, v in (ch.get('env') or {}).items()}
+    env = {k: str(v) for k, v in ((ch.get('env') if ch.get('type') == 'env' else cand.get('env_change')) or {}).items()}
     rc, live = _git('rev-parse', '--short', 'HEAD')
     if rc != 0:
         return {'wait': 'the live tree\'s HEAD is unreadable'}
     to = live
-    if not reads_all(live, env):
+    if cand.get('built_commit'):                              # a built code change: its commit, a fast-forward
+        replay_commit = cand['built_commit']
+    if cand.get('built_commit') or not reads_all(live, env):
         if not reads_all(replay_commit, env):
             return {'wait': f'no commit reads {sorted(env)} (live {live}, replay tree {replay_commit})'}
         if _git('merge-base', '--is-ancestor', live, replay_commit)[0] != 0:

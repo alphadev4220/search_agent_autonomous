@@ -13,6 +13,10 @@ from .. import review as RV
 ANSWER = {'diagnose': 'diagnosis.json', 'propose': 'proposal.json', 'policy_review': 'policy_review.json'}
 AGENTS = {'diagnose': 'policy-diagnoser', 'propose': 'policy-proposer', 'policy_review': 'policy-reviewer'}
 ROLE = {'diagnose': 'DIAGNOSER', 'propose': 'PROPOSER', 'policy_review': 'independent REVIEWER'}
+#: what the sessions may READ besides sa_auto's own folder (the agents have Read / Grep / Glob only -- no write tool):
+#: the miner's code, the trial stores, the recovered and published keys, the improvement daemon's round records
+READ_DIRS = ('/mnt/work/minos_subnet', '/mnt/work/minos/smac3', '/mnt/work/minos/truth', '/mnt/work/minos/reveals',
+             '/mnt/work/miner_improvement/manifests')
 
 
 class PolicySessions(RV.Sessions):
@@ -51,6 +55,7 @@ class PolicySessions(RV.Sessions):
                   'object as your final message, in the form your definition gives. Read only: never edit, deploy or '
                   'restart anything.')
         argv = ['timeout', str(self.timeout_s), self.claude_bin, '-p', '--agent', self.agents[kind],
+                '--add-dir', *READ_DIRS,
                 '--model', pol['model'], '--effort', pol['effort'], '--session-id', sid,
                 '--output-format', 'stream-json', '--verbose', prompt]
         RV.write_json_atomic(rec_path, {'kind': kind, 'backend': 'claude', 'requested_model': pol['model'],

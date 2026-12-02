@@ -288,8 +288,9 @@ def build(deps):
                        'marker': smoke.get('marker')} if kind == 'smoke' else None),
             'choice': 'live-available scores only (the recovered key, the live target estimate)',
             'judge': 'published key, the frozen picks only', 'reject_if': p['reject_if'], 'frozen_at': clock()}
-        if ch['type'] == 'code':
-            return {'c_plan': plan, 'wait': 'a code change: the builder implements it on a branch before the C run',
+        if ch['type'] == 'code' and not (plan.get('candidate') or {}).get('built_commit'):
+            return {'c_plan': plan, 'wait': 'a code change: the builder implements it on a branch before the C run '
+                                            '(then: cli built <cycle> --commit <sha> --tree <C tree> --switch K=V)',
                     'status': 'run_c'}
         if deps.run_c is None:
             return {'c_plan': plan, 'wait': 'the C policy replay is not built yet (milestone 2); the plan is frozen',
@@ -452,6 +453,51 @@ class Loop:
         if not vals.get('closed'):                    # the update landed while an approval was pending: route again
             self.app.invoke({'wait': ''}, self.cfg(cid))
         return self.state(cid)
+
+    STEP_FIELDS = {'diagnose': ('diagnosis', 'proposal', 'c_plan', 'c_result', 'review'),
+                   'propose': ('proposal', 'c_plan', 'c_result', 'review'), 'run_c': ('c_plan', 'c_result', 'review'),
+                   'review': ('review',)}
+
+    def redo(self, cid, step, why):
+        """An operator re-runs one step of an open cycle (and everything after it): its fields cleared, its session's
+        files archived under handoffs/<cycle>/redo_<n>/, the reason logged."""
+        vals, _nxt, ints = self.state(cid)
+        if vals.get('closed') or ints:
+            raise ValueError(f'{cid} is closed or waits for an approval')
+        if step not in self.STEP_FIELDS:
+            raise ValueError(f'step must be one of {sorted(self.STEP_FIELDS)}')
+        from .. import review as RV
+        kinds = {'diagnose': ('diagnose', 'propose', 'policy_review'), 'propose': ('propose', 'policy_review'),
+                 'run_c': ('policy_review',), 'review': ('policy_review',)}[step]
+        d = RV.packet_dir(cid)
+        n = 1 + sum(1 for x in d.glob('redo_*'))
+        arch = d / f'redo_{n}'
+        arch.mkdir()
+        for k in kinds:
+            for f in d.glob(f'{k}_*'):
+                f.rename(arch / f.name)
+            for f in d.glob({'diagnose': 'diagnosis.json', 'propose': 'proposal.json',
+                             'policy_review': 'policy_review.json'}[k]):
+                f.rename(arch / f.name)
+        upd = {f: None for f in self.STEP_FIELDS[step]}
+        upd.update(wait='', log=_note(f'redo {step}: {why}', self.deps.clock))
+        self.app.update_state(self.cfg(cid), upd)
+        return self.advance(cid)
+
+    def built(self, cid, commit, tree, switches):
+        """The builder registers a code change: its commit, its replay tree on C and the settings that switch it on
+        (default off, so the incumbent arm runs the same tree unchanged); the cycle's C run and promotion use them."""
+        vals, _nxt, _ints = self.state(cid)
+        plan = dict(vals.get('c_plan') or {})
+        if not plan or not (plan.get('candidate') or {}).get('code'):
+            raise ValueError(f'{cid} waits for no code change')
+        if not switches:
+            raise ValueError('a built code change needs the settings that switch it on')
+        plan['candidate'] = dict(plan['candidate'], built_commit=commit, env_change=dict(switches))
+        plan['tree'] = tree
+        self.app.update_state(self.cfg(cid), {'c_plan': plan, 'wait': '',
+                                              'log': _note(f'built: {commit} ({tree})', self.deps.clock)})
+        return self.advance(cid)
 
     def decide(self, cid, approved, by, ref):
         """The operator's answer to a pending approval."""
