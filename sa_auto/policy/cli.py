@@ -20,6 +20,8 @@ from .. import config as C
 from . import capture as CP
 from . import graph as G
 
+#: the replay tree on C (trees/<commit>): the code both arms run; a candidate's settings must have consumers in it
+REPLAY_TREE = '/mnt/work/minos_worktree/policy_replay/trees/f548de6'
 #: the loop's first round: rounds before it are never cycles of their own (they stay readable as captures)
 DEFAULT_SINCE = '2026-12-02T00:00:00+00:00'
 CYCLE_ROUNDS = 6
@@ -47,9 +49,14 @@ def real_loop():
     st = Store()
     gov = Governor(st)
     lim = (gov.profile or {}).get('limits') or {}
+    from .replay import PolicyReplay, LANES, WALL_MIN
     deps = G.Deps(PolicySessions(backend='claude', governor=gov),
-                  limits={k: lim.get(k) for k in ('c_max_cpu_threads', 'c_max_hours_per_experiment',
-                                                    'c_max_evals_per_experiment', 'c_max_hours_per_day')})
+                  run_c=PolicyReplay(REPLAY_TREE, lanes=LANES, wall_min=WALL_MIN),
+                  limits=dict({k: lim.get(k) for k in ('c_max_cpu_threads', 'c_max_hours_per_experiment',
+                                                       'c_max_evals_per_experiment', 'c_max_hours_per_day')},
+                              replay={'lanes': LANES, 'wall_min_per_arm': WALL_MIN, 'arms_per_round': 2,
+                                      'tree': REPLAY_TREE, 'max_rounds': 3,
+                                      'scaling': 'budget counts x lanes/480; mechanism counts and times kept'}))
     return G.Loop(deps)
 
 

@@ -251,6 +251,7 @@ def build(deps):
             'incumbent': {'commit': inc.get('loaded_commit'), 'switches': inc.get('switches'), 'version': inc.get('version')},
             'candidate': {'commit': inc.get('loaded_commit'),
                           'switches': dict(inc.get('switches') or {}, **(ch.get('env') or {})) if ch['type'] == 'env' else None,
+                          'env_change': dict(ch.get('env') or {}) if ch['type'] == 'env' else None,
                           'code': ch.get('code') if ch['type'] == 'code' else None},
             'rounds': list(p['compute_budget'].get('rounds') or ()), 'workers': p['compute_budget'].get('workers'),
             'wall_min': p['compute_budget'].get('wall_min'), 'arms': ['incumbent', 'candidate'],
