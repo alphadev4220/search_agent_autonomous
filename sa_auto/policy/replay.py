@@ -228,7 +228,8 @@ def prepare(round_id, log=print):
     _rsync(str(REPO / 'datasets' / 'reference' / chrom) + '/', f'/mnt/work/minos_worktree/inv_c/datasets_A/reference/{chrom}/')
     prep = dict(rj, seedgen_entries=n_store, prepared=time.time(), v=PREP_VERSION, published_key=rev is not None)
     _ssh(f'cat > {cdir}/prep.json', inp=json.dumps(prep))
-    log(f'prepared {rk} on C: {cdir} (store {n_store} entries, n_hat {rj["n_hat"]:g}, t_true {rj["t_true"]:g})')
+    log(f'prepared {rk} on C: {cdir} (store {n_store} entries, n_hat {rj["n_hat"]:g}, t_true '
+        + (f'{rj["t_true"]:g}' if rj['t_true'] is not None else 'not harvested yet') + ')')
     return cdir, prep
 
 
