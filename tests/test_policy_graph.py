@@ -419,3 +419,25 @@ def test_the_sessions_read_the_miner_tree_and_the_trial_stores(home):
     i = argv.index('--add-dir')
     assert argv[i + 1:i + 1 + len(PS.READ_DIRS)] == list(PS.READ_DIRS) and argv[i + 1 + len(PS.READ_DIRS)] == '--model'
     assert '/mnt/work/minos_subnet' in PS.READ_DIRS and argv[argv.index('--agent') + 1] == 'policy-diagnoser'
+
+
+
+def test_the_answer_is_the_outermost_json_object_of_the_final_message():
+    from sa_auto.policy.sessions import extract_outer_json
+    text = ('I have what I need. Here is the proposal.\n\n{"policy_change": {"type": "env", "env": {"MINOS_V2_A": "1"}}, '
+            '"role": "restart_seeding", "smoke": {"overrides": {"MINOS_V2_B": "2"}, "marker": "x {n} y"}}\n'
+            'That is all.')
+    got = extract_outer_json(text)
+    assert got['role'] == 'restart_seeding' and got['smoke']['marker'] == 'x {n} y'
+    assert extract_outer_json('no json here') is None and extract_outer_json('') is None
+
+
+def test_an_unusable_answer_is_ledgered_as_a_defect_not_an_idea(home):
+    rig = Rig(home)
+    rig.scored[RID] = True
+    lp = rig.loop()
+    lp.start('PC_bad', [RID])
+    answer(home, 'PC_bad', 'diagnose', dict(DIAG, role='nonsense'))
+    vals, _, _ = lp.advance('PC_bad')
+    led = [json.loads(l) for l in open(G.ledger_path())]
+    assert vals['closed'] and led[-1]['cycle'] == 'PC_bad' and led[-1]['kind'] == 'defect'

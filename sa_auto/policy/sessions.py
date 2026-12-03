@@ -19,6 +19,25 @@ READ_DIRS = ('/mnt/work/minos_subnet', '/mnt/work/minos/smac3', '/mnt/work/minos
              '/mnt/work/miner_improvement/manifests')
 
 
+def extract_outer_json(text):
+    """The OUTERMOST JSON object in a final message (the answer), not the last inner one: every '{' is tried with a
+    decoder, the object spanning the most text wins (a proposal's nested `smoke` object is inside it)."""
+    if not text:
+        return None
+    dec = json.JSONDecoder()
+    best, span = None, -1
+    i = text.find('{')
+    while i != -1:
+        try:
+            obj, end = dec.raw_decode(text, i)
+        except ValueError:
+            obj, end = None, i
+        if isinstance(obj, dict) and end - i > span:
+            best, span = obj, end - i
+        i = text.find('{', i + 1 if obj is None else end)
+    return best
+
+
 class PolicySessions(RV.Sessions):
     def __init__(self, backend='claude', governor=None, claude_bin='/mnt/work/bin/claude-latest', timeout_s=1800,
                  popen=None):
@@ -76,7 +95,7 @@ class PolicySessions(RV.Sessions):
         if not ans.exists() and self.backend == 'claude' and (d / f'{kind}_session.json').exists():
             rec = json.loads((d / f'{kind}_session.json').read_text())
             got = RV.parse_session_log(rec['log'])
-            obj = RV.extract_json(got.get('result_text')) if got['ended'] and not got['is_error'] else None
+            obj = extract_outer_json(got.get('result_text')) if got['ended'] and not got['is_error'] else None
             if isinstance(obj, dict):
                 obj['_answer_source'] = 'the session\'s final message (copied by code)'
                 RV.write_json_atomic(ans, obj)

@@ -364,7 +364,8 @@ def build(deps):
             else:
                 why = f'observed: {(s.get("observation") or {}).get("verdict")}'
         rec = {'cycle': s.get('cycle_id'), 'at': clock(), 'why': why,
-               'kind': 'defect' if str(why).startswith('DEFECT:') else 'idea',
+               'kind': ('defect' if (str(why).startswith('DEFECT:') or ': invalid answer' in str(why)
+                                      or 'session failed' in str(why)) else 'idea'),
                'opportunity': (s.get('diagnosis') or {}).get('opportunity'),
                'role': (s.get('proposal') or s.get('diagnosis') or {}).get('role'),
                'change': (s.get('proposal') or {}).get('policy_change'),
