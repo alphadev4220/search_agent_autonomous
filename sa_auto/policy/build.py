@@ -429,7 +429,8 @@ class Builder:
         trial's code, a fix) is rebased onto the live HEAD and tested again on C -- its suite and, when unknown, the
         live base's -- then registered again with the new commit, so the loader's fast-forward holds when the cycle is
         promoted. A rebase that conflicts goes back to the builder session, the old commit as the reference. A cycle
-        that is closed or promoted (its bundle written) is never touched. -> an act, or None."""
+        that is closed or promoted (its bundle written) is never touched, nor one whose C run has no result yet.
+        -> an act, or None."""
         if vals.get('closed') or vals.get('promotion'):
             return None
         cand = (vals.get('c_plan') or {}).get('candidate') or {}
@@ -445,6 +446,8 @@ class Builder:
                 return getattr(self, '_' + bs['stage'])(loop, cid, vals, bs)
             if bs.get('stage') != 'registered' or not bs.get('commit') or not bs.get('worktree'):
                 return None
+            if not vals.get('c_result'):
+                return None                           # its C run is not done: its tree never changes under it
             rc, live, err = _git('rev-parse', 'HEAD')
             if rc != 0:
                 raise RuntimeError(f'live HEAD: {err[:200]}')

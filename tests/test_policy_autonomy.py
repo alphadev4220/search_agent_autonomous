@@ -561,7 +561,8 @@ def _registered_build(tmp_path, monkeypatch, cid):
     b(lp, cid, lp.state(cid)[0])
     bs = json.loads((BD.builds_dir() / f'{cid}.json').read_text())
     assert bs['stage'] == 'registered'
-    vals = dict(lp.state(cid)[0], wait='', c_plan={'candidate': {'code': 'carry', 'built_commit': bs['commit'][:7]}})
+    vals = dict(lp.state(cid)[0], wait='', c_plan={'candidate': {'code': 'carry', 'built_commit': bs['commit'][:7]}},
+                c_result={'state': 'done'})
     lp.states[cid] = (vals, [], [])
     return live, sess, c, b, lp, bs
 
@@ -594,6 +595,8 @@ def test_a_registered_build_is_rebased_onto_a_live_tree_that_moved_and_registere
     assert bs['stage'] == 'registered' and 'rebasing' not in bs and bs['rebases'][0]['from'] == old
     assert 'rebased from' in bs['history'][-1]['event']
     assert BD.Builder(sess, cside=c).refresh(lp, 'PC_s', dict(lp.state('PC_s')[0], promotion={'bundle_id': 'PB'})) is None
+    _live_commit(live, 'scripts/solver_v2/peaks.py', 'K = 7\n')            # moved again, but its C run is not done
+    assert b.refresh(lp, 'PC_s', dict(lp.state('PC_s')[0], c_result=None)) is None
 
 
 def test_a_rebase_that_conflicts_goes_back_to_the_builder_session(home, tmp_path, monkeypatch):
