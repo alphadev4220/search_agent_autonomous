@@ -86,7 +86,7 @@ def test_a_bundle_needs_a_machine_readable_protocol_whose_baseline_is_the_incumb
     assert all(x['round'].startswith('2026-12-02') for x in rec['baseline']['rounds'])   # never P_other's rounds
     b = json.loads((d / 'bundle.json').read_text())
     fsha = hashlib.sha256((d / 'protocol.json').read_bytes()).hexdigest()
-    assert b['n_trial'] == 3 and b['protocol_file_sha256'] == fsha and b['template'] == PR.TEMPLATE == 3
+    assert b['n_trial'] == 3 and b['protocol_file_sha256'] == fsha and b['template'] == PR.TEMPLATE == 4
     load = (d / 'load.sh').read_text()
     assert f'PROTO={fsha}' in load and 'proto_ok' in load and 'MINOS_ALLOW_RESUBMIT=0' in load
     assert 'FROM=2c12fd7; TO=2c12fd7' in load
