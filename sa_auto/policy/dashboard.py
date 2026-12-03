@@ -551,6 +551,9 @@ def view():
     ctx = {'now': now, 'replays': _replays(), 'builds': _builds(), 'autonomy_on': au.get('enabled'),
            'trial_cycle': trial and trial['cycle']}
     pipe = pipeline(cyc, ctx)
+    for c in pipe:                                    # the trial's own row says what the trial card says
+        if trial and c['id'] == trial['cycle']:
+            c.update(text=trial['text'], tone=trial.get('tone') if trial.get('tone') != 'bad' else 'blocked')
     acts = actions()
     h = health(now, au)
     res = results(trial and trial.get('live_since'))
