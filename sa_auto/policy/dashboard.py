@@ -517,10 +517,14 @@ def results(trial_since=None):
         pub = c.get('published') or {}
         if not CP.is_final(pub) or pub.get('margin') is None:
             continue
-        me = (pub.get('ours') or {}).get('apollo') or {}
+        ours = pub.get('ours') or {}
+        me = ours.get('apollo') or {}
+        # our team's place: the better of our hotkeys (a tie on score goes to the earlier post -- often Miracle's)
+        who, top = min(((k, v) for k, v in ours.items() if (v or {}).get('rank')), key=lambda kv: kv[1]['rank'],
+                       default=('apollo', me))
         t = CP.t_of(c['round_id'])
         rs.append({'round': c['round_id'], 't': t, 'margin': pub['margin'], 'outcome': pub.get('outcome'),
-                   'rank': me.get('rank'), 'n': pub.get('n_miners'), 'ours': me.get('score'),
+                   'rank': top.get('rank'), 'rank_who': who, 'n': pub.get('n_miners'), 'ours': me.get('score'),
                    'best': (pub.get('best_competitor') or {}).get('score'),
                    'trial': bool(trial_since) and t >= float(trial_since)})
     rs.sort(key=lambda r: r['t'])
@@ -545,7 +549,7 @@ R_SUBMIT_FINAL = re.compile(r'\[submit\] round (\S+) final: .*\((#\d+ of \d+) ac
 R_LOGTS = re.compile(r'(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d [+-]\d\d:\d\d):')
 MINER_START = 'Starting Minos Miner'
 SMAC3_DIR = '/mnt/work/minos/smac3'
-PK_COLORS = 3                    # peaks drawn in colour (the palette's three hues that hold apart for lines)
+PK_COLORS = 2                    # peaks named in colour (blue, aqua); amber is 'peaks' as a group: 3 hues, all pairs valid
 PK_ROWS = 10                     # peaks listed in the table
 PK_RECENT = 8                    # earlier rounds with a peak record
 
@@ -592,17 +596,149 @@ def live_log():
                 subs[rid]['final'] = {'which': m.group(2), 'how': m.group(3)}
         seg = lines[i0 + 1:] if i0 is not None else []
         starts, solved = [], False
+        sv = _solver_blank()
         for ln in seg:
             if MINER_START in ln:
                 m = R_LOGTS.match(ln)
                 if m:
                     starts.append(LLG.ts_of(m.group(1)))
                 solved = False
+                sv = _solver_blank()                  # a restarted miner: the old process's search is gone
             elif '[solve]' in ln or '[early-submit]' in ln:
                 solved = True
+                _solver_line(sv, ln, LLG.ts_of)
         return {'rounds': rs, 'round': cur, 'seg': seg, 'starts': starts, 'sits_out': bool(starts) and not solved,
-                'subs': subs}
-    return CACHE.get('live_log', 20, q)
+                'subs': subs, 'solver': sv}
+    return CACHE.get('live_log', 10, q)
+
+
+# ---- the search solver, live: its 30-second heartbeat ([v2-supply] t=...), its champion, its end ---------------------
+R_SUP = re.compile(r'\[v2-supply\] t=([\d.]+)m launched ([\d.]+)/s last min \((\d+) results\); in flight (\d+)/(\d+);'
+                   r'(?: queues ([^;]*);)? mix ([^;]*);')
+R_CHAMP = re.compile(r'champion (?:([0-9a-f]{6,})\.\. )?(\d{2,3}\.\d+)\)?')
+R_V2FINAL = re.compile(r'\[v2\] final ([\d.]+) after (\d+) epoch\(s\), (\d+) REAL of (\d+) evals')
+
+
+def _solver_blank():
+    return {'sup': None, 'champ': None, 'trail': [], 'final': None, 't_first': None, 't_last': None}
+
+
+def _solver_line(sv, ln, ts_of):
+    """One solve line into the solver's state: the heartbeat, a champion score (branch lines carry it, early posts
+    too), the round's final line."""
+    m0 = R_LOGTS.match(ln)
+    if not m0:
+        return
+    if sv['t_first'] is None:
+        sv['t_first'] = ts_of(m0.group(1))
+    if '[v2-supply] t=' in ln:
+        m = R_SUP.search(ln)
+        if m:
+            mix = {}
+            parts = (m.group(7) or '').split()
+            for a, b in zip(parts[::2], parts[1::2]):
+                try:
+                    mix[a] = float(b)
+                except ValueError:
+                    pass
+            ts = ts_of(m0.group(1))
+            qs = {}
+            qp = (m.group(6) or '').split()
+            for a, b in zip(qp[::2], qp[1::2]):
+                try:
+                    qs[a] = int(b)
+                except ValueError:
+                    pass
+            sv['sup'] = {'ts': ts, 't_min': float(m.group(1)), 'rate': float(m.group(2)), 'results': int(m.group(3)),
+                         'inflight': int(m.group(4)), 'lanes': int(m.group(5)), 'mix': mix, 'queues': qs}
+            sv['hist'] = (sv.get('hist') or [])[-200:] + [[ts, round(mix.get('peaks', 0.0), 3), float(m.group(2))]]
+            sv['t_last'] = ts
+        return
+    if 'champion' in ln and ('[v2-br]' in ln or '[early-submit] #' in ln):
+        m = R_EPOST.search(ln) if '[early-submit] #' in ln else R_CHAMP.search(ln)
+        if m:
+            h, sc = (m.group(4), float(m.group(5))) if '[early-submit] #' in ln else (m.group(1), float(m.group(2)))
+            if sv['champ'] is None or sc > sv['champ']['score'] + 1e-9:
+                ts = ts_of(m0.group(1))
+                sv['champ'] = {'hash': h or (sv['champ'] or {}).get('hash'), 'score': sc, 'ts': ts}
+                sv['trail'].append([ts, round(sc, 4), h])
+            elif h and sv['trail'] and not sv['trail'][-1][2] and abs(sc - sv['champ']['score']) < 1e-9:
+                sv['trail'][-1][2] = h                # a step-done line told the score; a founded line names it
+                sv['champ']['hash'] = h
+        return
+    if '[v2] final' in ln:
+        m = R_V2FINAL.search(ln)
+        if m:
+            sv['final'] = {'score': float(m.group(1)), 'ts': ts_of(m0.group(1)), 'evals': int(m.group(4)),
+                           'real': int(m.group(3))}
+
+
+def solver_view(now):
+    """The live search solver in words and numbers: searching / done / idle / waiting, the round minute, launches per
+    second, results, lanes in flight, the producers' mix, the champion and its climb this round."""
+    lv = live_log()
+    rnd, sv = lv['round'], lv.get('solver') or _solver_blank()
+    out = {'round': rnd.get('round') if rnd else None, 'state': 'waiting', 'next_round': None}
+    if rnd:
+        t_round = _round_t(rnd['round'])
+        out.update(minute=round((now - t_round) / 60.0, 1), next_round=t_round + ROUND_S)
+        # who made each step of the round's best: a peak (its LEADS record holds that config) or the main search
+        ev = _pk_events(Path(CACHE.get('live_env', 60, _live_env).get('MINOS_V2_SMAC_DIR') or SMAC3_DIR)
+                        / round_key(rnd['round']) / 'peaks.jsonl',
+                        max(lv['starts'][-1] if lv['starts'] else 0.0, float(rnd.get('seen') or 0.0) - 5.0)) or []
+        leads = [e for e in ev if e.get('event') == 'led' and e.get('ts')]
+        by_hash = {str(e.get('hash'))[:8]: f'P{e.get("peak")}' for e in leads if e.get('hash')}
+        steps = [(ts, v, by_hash.get(str(h or '')[:8]), False) for ts, v, h in sv['trail']]
+        named = {str(h)[:8] for _ts, _v, h in sv['trail'] if h}
+        # the log prints the best to 3 decimals: a peak's lead (4 decimals, its own time) the log could not tell apart
+        # is a step of its own when it reaches the round's best within that rounding
+        steps += [(float(e['ts']), round(float(e['score']), 4), f'P{e.get("peak")}', True) for e in leads
+                  if str(e.get('hash'))[:8] not in named]
+        trail, best = [], None
+        for ts, v, who, inserted in sorted(steps, key=lambda x: x[0]):
+            if best is None or v > best + 1e-9 or (inserted and v >= best - 5e-4):
+                trail.append([round((ts - t_round) / 60.0, 2), v, who])
+                best = v if best is None else max(best, v)
+        out['trail'] = trail
+        out['steps'] = {'main': sum(1 for x in out['trail'] if not x[2]), 'peaks': sum(1 for x in out['trail'] if x[2])}
+        # the main search's restarts, and the newest search's own best when it is not the first (from the portfolio's
+        # record of the search best)
+        rs_ = []
+        for ln in lv['seg']:
+            if MINER_START in ln:
+                rs_ = []
+            elif '[v2-restart] search #' in ln:
+                m = R_RESTART.search(ln)
+                if m:
+                    rs_.append({'n': int(m.group(1)), 'minute': float(m.group(3)), 'home': bool(m.group(2))})
+        out['restarts'] = rs_
+        cur_s = max([int(e.get('search') or 0) for e in ev] + [0])
+        if cur_s:
+            pts, best = [], None
+            for e in ev:
+                if int(e.get('search') or 0) == cur_s and e.get('leader') is not None and e.get('ts'):
+                    if best is None or e['leader'] > best + 1e-9:
+                        best = e['leader']
+                        pts.append([round((e['ts'] - t_round) / 60.0, 2), round(best, 4)])
+            out['search_line'] = {'n': cur_s, 'pts': pts}
+    sup = sv.get('sup')
+    if sup:
+        out['sup'] = dict(sup, age_s=round(now - sup['ts'], 1))
+    if rnd and sv.get('hist'):
+        out['hist'] = [[round((ts - _round_t(rnd['round'])) / 60.0, 2), pk, r] for ts, pk, r in sv['hist']]
+    if sv.get('champ'):
+        out['champion'] = {'hash': sv['champ']['hash'], 'score': sv['champ']['score']}
+    if lv['sits_out']:
+        out.update(state='idle', why=f'restarted at {_hm(lv["starts"][-1])}; it searches again from the next round')
+    elif sv.get('final') and (not sup or sv['final']['ts'] >= sup['ts']):
+        out.update(state='done', final=sv['final'])
+    elif sup and now - sup['ts'] <= 120:
+        out['state'] = 'searching'
+    elif sup:
+        out.update(state='quiet', why=f'no heartbeat for {(now - sup["ts"]) / 60:.0f} min')
+    elif sv.get('t_first'):
+        out['state'] = 'starting'
+    return out
 
 
 def _live_env():
@@ -741,7 +877,7 @@ def peak_round(ev, t_round, now=None):
 
 # ---- the peak landscape: every peak placed by how alike its config is to the others (the miner's own distance) ---------
 LAND_MAX = 120                   # peaks placed on the landscape (the highest ones)
-CFG_SCAN = 256 << 20             # bytes of a round's trials.jsonl scanned (from its end) for the champion's config
+CFG_SCAN = 4 << 30               # bytes of a round's trials.jsonl read (from its end) for the champion's config: all of it, once (cached)
 _META, _CFG = {}, {}
 
 
@@ -882,6 +1018,13 @@ def _slim(p):
     out = {k: p.get(k) for k in keep}
     for k in ('found', 'best', 'proj'):
         out[k] = round(out[k], 4) if out.get(k) is not None else None
+    pts = []
+    for i, (a, b) in enumerate(p.get('pts') or []):
+        b = round(b, 4)
+        if pts and pts[-1][1] == b and i < len(p['pts']) - 1:
+            continue
+        pts.append([a, b])
+    out['pts'] = pts
     return out
 
 
@@ -924,6 +1067,11 @@ def peaks_view(now=None):
                 out['sits_out'] = {'restarted': lv['starts'][-1], 'next_round': t_round + ROUND_S}
             elif not ev:
                 out['state'] = 'waiting'
+                sup = (lv.get('solver') or {}).get('sup') or {}
+                cold = (sup.get('queues') or {}).get('cold')
+                if cold is not None and sup.get('rate'):
+                    out['seed'] = {'left': cold, 'eta_s': round(cold / max(sup['rate'], 1.0) + 60.0 * (cold == 0)),
+                                   'ts': sup.get('ts')}
             if ev:
                 pr = peak_round(ev, t_round, t)
                 fin = _final_of(sub)
@@ -946,6 +1094,27 @@ def peaks_view(now=None):
         # earlier rounds with a peak record: what the portfolio did, and whether the final came from a peak
         live_id = rnd.get('round') if rnd else None
         done = [r for r in lv['rounds'] if r['ended'] and r['round'] != live_id]
+        if not out.get('peaks'):                      # nothing proposed yet this round: the last round's peaks stay
+            for r in reversed(done):
+                ev_p = _pk_events(sdir / round_key(r['round']) / 'peaks.jsonl')
+                if not ev_p:
+                    continue
+                pr = peak_round(ev_p, _round_t(r['round']))
+                fin = _final_of((lv['subs'] or {}).get(r['round']))
+                try:
+                    land = landscape(sdir / round_key(r['round']), pr['peaks'], fin)
+                except Exception:  # noqa: BLE001
+                    land = None
+                for pk_ in pr['peaks']:
+                    pk_['x'] = (land or {}).get('x', {}).get(pk_['n'])
+                out.update({k: v for k, v in pr.items() if k != 'peaks'}, peaks=[_slim(p) for p in pr['peaks']],
+                           land={'champion': (land or {}).get('champion'), 'd_min': pr['cfg'].get('d_min') or 0.35},
+                           shown_round=r['round'])
+                if fin:
+                    out['champion'] = dict(fin, peak=_origin(fin, pr['peaks']), final=True)
+                if pr['peaks']:
+                    out['best_peak'] = {'id': pr['peaks'][0]['id'], 'best': pr['peaks'][0]['best']}
+                break
         seen = set()
         for r in reversed(done):
             if r['round'] in seen or len(out['recent']) >= PK_RECENT:
@@ -1029,6 +1198,93 @@ def actions(n=10):
     return out[:n]
 
 
+# ---- the agents at work, live ----------------------------------------------------------------------------------------
+AGENT_NAMES = {'policy-diagnoser': 'The diagnoser', 'policy-proposer': 'The proposer', 'policy-reviewer': 'The reviewer',
+               'policy-builder': 'The builder', 'search-agent': 'The search agent', 'recovery-agent': 'The recovery agent',
+               'sa-auto-reasoner': 'The reasoner', 'sa-auto-reviewer': 'The experiment reviewer'}
+TOOL_WORD = {'Read': 'reading', 'Grep': 'searching', 'Glob': 'looking for', 'Edit': 'editing', 'Write': 'writing',
+             'MultiEdit': 'editing', 'Bash': 'running', 'WebFetch': 'fetching', 'Task': 'delegating', 'Agent': 'delegating'}
+
+
+def _proc_age(pid, now):
+    try:
+        with open('/proc/uptime') as f:
+            up = float(f.read().split()[0])
+        with open(f'/proc/{pid}/stat') as f:
+            st = f.read().rsplit(')', 1)[1].split()
+        return max(0.0, up - int(st[19]) / os.sysconf('SC_CLK_TCK'))
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def _last_step(log_path):
+    """What a session did last, from the tail of its stream-json log: 'editing supply/refresh.py', 'thinking', ..."""
+    try:
+        with open(log_path, 'rb') as f:
+            f.seek(0, 2)
+            f.seek(max(0, f.tell() - 200_000))
+            lines = f.read().decode(errors='replace').splitlines()
+    except OSError:
+        return None, 0
+    steps = 0
+    for ln in reversed(lines):
+        if '"type":"assistant"' not in ln.replace(' ', ''):
+            continue
+        try:
+            msg = (json.loads(ln).get('message') or {}).get('content') or []
+        except ValueError:
+            continue
+        for c in reversed(msg):
+            if c.get('type') == 'tool_use':
+                inp = c.get('input') or {}
+                tgt = inp.get('file_path') or inp.get('path') or inp.get('pattern') or inp.get('command') or ''
+                tgt = os.path.basename(str(tgt)) if (inp.get('file_path') or inp.get('path')) else _short(tgt, 50)
+                return (TOOL_WORD.get(c.get('name'), str(c.get('name') or '').lower()) + (f' {tgt}' if tgt else '')), steps
+            if c.get('type') in ('text', 'thinking'):
+                return 'thinking', steps
+        steps += 1
+    return None, steps
+
+
+def agents_view(now, h):
+    """Who is working now: every live agent session on this box (its role, cycle, minutes, last step), C's jobs (a
+    build's test suites, a comparison or smoke run), and the agent's own 5-minute tick."""
+    def q():
+        sess = []
+        for pdir in Path('/proc').glob('[0-9]*'):
+            try:
+                argv = [a.decode(errors='replace') for a in (pdir / 'cmdline').read_bytes().split(b'\0') if a]
+            except OSError:
+                continue
+            if '--agent' not in argv or not argv or os.path.basename(argv[0]) in ('timeout', 'bash', 'sh'):
+                continue
+            name = argv[argv.index('--agent') + 1] if argv.index('--agent') + 1 < len(argv) else '?'
+            prompt = argv[-1] if argv else ''
+            m = re.search(r'cycle (PC_\w+)', prompt)
+            try:
+                log = os.readlink(pdir / 'fd' / '1')
+            except OSError:
+                log = None
+            step, _n = _last_step(log) if log and log.endswith('.jsonl') else (None, 0)
+            sess.append({'who': AGENT_NAMES.get(name, name), 'agent': name, 'cycle': m.group(1) if m else None,
+                         'age_s': _proc_age(pdir.name, time.time()), 'step': step, 'pid': int(pdir.name)})
+        return sess
+    sess = CACHE.get('agents_live', 5, q)
+    jobs = []
+    for cid, b in _builds().items():
+        if b.get('stage') == 'testing':
+            t0 = (b.get('reservation') or {}).get('at')
+            jobs.append({'what': f'Full test suite of the build {str(b.get("commit") or "")[:7]}', 'cycle': cid,
+                         'since': t0, 'expect_min': 30})
+    for exp, rp in _replays().items():
+        for a in rp.get('arms') or ():
+            if a.get('state') == 'running':
+                jobs.append({'what': f'{"Smoke run" if rp.get("kind") == "smoke" else "Comparison"} arm {a.get("arm")}',
+                             'cycle': exp, 'since': a.get('launched'), 'expect_min': float(rp.get('wall_min') or 0) or None})
+    return {'sessions': sorted(sess, key=lambda x: -(x['age_s'] or 0)), 'c_jobs': jobs,
+            'tick': {'last': h.get('last_tick'), 'next': h.get('next_tick'), 'state': h.get('state')}}
+
+
 # ---- the view --------------------------------------------------------------------------------------------------------
 def alerts(h, trial, pipe, acts):
     out = []
@@ -1081,7 +1337,8 @@ def view():
                                    outcome=(by.get(x['round']) or {}).get('outcome')) for x in pk['recent']])
     return {'now': now, 'health': h, 'alerts': alerts(h, trial, pipe, acts), 'trial': trial, 'pipeline': pipe,
             'peaks': pk,
-            'stages': STAGES, 'results': res}
+            'stages': STAGES, 'results': res, 'live': {'solver': solver_view(now), 'agents': agents_view(now, h)},
+            'page': HTML.stat().st_mtime}             # the page reloads itself when this file changes
 
 
 _STATE_LK = threading.Lock()

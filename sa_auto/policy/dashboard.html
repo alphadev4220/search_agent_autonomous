@@ -11,7 +11,7 @@
   --bad: #bf3a31; --bad-bg: #fbe8e6; --shadow: 0 1px 2px rgba(20, 30, 45, .05), 0 1px 1px rgba(20, 30, 45, .03);
   --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
-  --s1: #257de0; --s2: #f47230; --s3: #00b894;
+  --s1: #257de0; --s2: #00b894; --flash-pk: #f2a600;
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
@@ -19,12 +19,12 @@
     --bg: #0e1115; --surface: #161a20; --ink: #e6e9ed; --muted: #9ba5b2; --faint: #6c7684; --line: #252b33;
     --accent: #82a4ff; --accent-bg: rgba(130, 164, 255, .13); --good: #52c48d; --good-bg: rgba(82, 196, 141, .13);
     --warn: #e2a64e; --warn-bg: rgba(226, 166, 78, .13); --bad: #f27a6f; --bad-bg: rgba(242, 122, 111, .13);
-    --s1: #338ced; --s2: #e76624; --s3: #00a888;
+    --s1: #338ced; --s2: #00a888; --flash-pk: #d28e05;
     --shadow: none; color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
-  --s1: #338ced; --s2: #e76624; --s3: #00a888;
+  --s1: #338ced; --s2: #00a888; --flash-pk: #d28e05;
   --bg: #0e1115; --surface: #161a20; --ink: #e6e9ed; --muted: #9ba5b2; --faint: #6c7684; --line: #252b33;
   --accent: #82a4ff; --accent-bg: rgba(130, 164, 255, .13); --good: #52c48d; --good-bg: rgba(82, 196, 141, .13);
   --warn: #e2a64e; --warn-bg: rgba(226, 166, 78, .13); --bad: #f27a6f; --bad-bg: rgba(242, 122, 111, .13);
@@ -32,7 +32,6 @@
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans); }
-.wrap { max-width: 1080px; margin: 0 auto; padding: 22px 20px 48px; display: grid; gap: 16px; }
 .mono { font-family: var(--mono); font-size: 12.5px; }
 .num { font-variant-numeric: tabular-nums; }
 .muted { color: var(--muted); }
@@ -107,10 +106,6 @@ button.theme:focus-visible, summary:focus-visible { outline: 2px solid var(--acc
 .big .k { font-size: 12px; color: var(--faint); }
 .wtl .w { color: var(--good); }
 .wtl .l { color: var(--bad); }
-svg.bars { width: 100%; height: auto; display: block; margin-top: 14px; overflow: visible; }
-svg.bars .zero { stroke: var(--muted); stroke-width: 1.2; opacity: .7; }
-svg.bars .mean { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 4; opacity: .55; }
-svg.bars .tick { fill: var(--faint); font: 11px var(--sans); font-variant-numeric: tabular-nums; }
 .tip { position: fixed; pointer-events: none; background: var(--ink); color: var(--bg); font-size: 12px; padding: 5px 8px;
   border-radius: 6px; white-space: nowrap; opacity: 0; transition: opacity .1s; z-index: 5; }
 .caption { font-size: 12px; color: var(--faint); margin-top: 6px; }
@@ -173,30 +168,158 @@ svg.pkc .cross { stroke: var(--muted); stroke-width: 1; opacity: 0; }
 .tip .row { display: flex; gap: 8px; align-items: center; }
 .tip .row b { font-weight: 650; }
 
+/* now: the search solver and the agents at work */
+.live h2 .spacer { flex: 1; }
+.sv-nums { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+@media (max-width: 520px) { .sv-nums { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.sv-nums > div { background: var(--bg); border-radius: 10px; padding: 8px 11px; min-width: 0; }
+.sv-nums .k { font-size: 11.5px; color: var(--faint); white-space: nowrap; }
+.sv-nums .v { font-size: 19px; font-weight: 650; letter-spacing: -.01em; }
+.spark { width: 100%; max-width: 132px; height: 30px; display: block; margin-top: 2px; }
+.breath { animation: breath 1.8s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+@keyframes breath { 0%, 100% { opacity: .1; transform: scale(.7); } 50% { opacity: .35; transform: scale(1.4); } }
+.pk-now { display: flex; gap: 10px; align-items: center; font-size: 13px; color: var(--muted); margin: -4px 0 12px; }
+.mixbar { display: flex; gap: 2px; height: 8px; margin-top: 14px; }
+.mixbar i { background: var(--faint); opacity: .45; border-radius: 2px; min-width: 2px; }
+.mixbar i.pk { background: var(--flash-pk); opacity: 1; }
+.mixlab { display: flex; gap: 2px; font-size: 11.5px; color: var(--muted); margin-top: 3px; }
+.mixlab span { min-width: 0; overflow: hidden; white-space: nowrap; }
+.state .pulse { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: currentColor; margin-right: 6px;
+  animation: pulse 1.4s ease-in-out infinite; vertical-align: 1px; }
+@keyframes pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .35; transform: scale(.7); } }
+.ag { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 10px; align-items: start; padding: 9px 0;
+  border-top: 1px solid var(--line); font-size: 13px; }
+.ag:first-of-type { border-top: 0; }
+.ag .step { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.spin { width: 16px; height: 16px; margin: 2px 0 0 2px; border-radius: 50%; border: 2px solid var(--accent-bg);
+  border-top-color: var(--accent); animation: spin .9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.cdot { width: 18px; height: 18px; border-radius: 5px; background: var(--accent-bg); color: var(--accent); font: 700 10.5px var(--sans);
+  display: grid; place-items: center; margin-top: 1px; animation: pulse 1.6s ease-in-out infinite; }
+.prog { height: 5px; background: var(--bg); border-radius: 999px; overflow: hidden; margin-top: 6px; }
+.prog i { display: block; height: 100%; border-radius: 999px; background: repeating-linear-gradient(45deg, var(--accent) 0 6px,
+  var(--accent-bg) 6px 12px); background-size: 17px 17px; animation: stripes 1s linear infinite; }
+@keyframes stripes { to { background-position: 17px 0; } }
+.ring { width: 20px; height: 20px; transform: rotate(-90deg); margin-top: 1px; }
+.ring .rt { fill: none; stroke: var(--line); stroke-width: 2.5; }
+.ring .rf { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linecap: round; transition: stroke-dashoffset .9s linear; }
+.mini i.c.working { background: linear-gradient(90deg, var(--accent) 0%, var(--accent-bg) 50%, var(--accent) 100%);
+  background-size: 200% 100%; animation: shimmer 1.4s linear infinite; }
+@keyframes shimmer { to { background-position: -200% 0; } }
 .banner { display: none; padding: 9px 13px; border-radius: 10px; background: var(--bad-bg); color: var(--bad); }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+/* one screen: no page scroll; every card fits its cell, the charts fill theirs */
+html, body { height: 100%; }
+body { overflow: hidden; font-size: 13px; }
+.screen { height: 100vh; display: flex; flex-direction: column; gap: 10px; padding: 10px 14px 12px; }
+.screen > * { flex: none; }
+.screen > .main { flex: 1 1 0; }                       /* the main row takes the rest, with or without an alert line */
+.screen header .ttl { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.screen header h1 { font-size: 16px; }
+.band { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, .85fr); gap: 10px; }
+.main { display: grid; grid-template-columns: minmax(0, 2.5fr) minmax(0, 1fr); gap: 10px; min-height: 0; }
+.card { padding: 12px 14px; border-radius: 12px; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
+.card h2 { margin: 0 0 8px; flex: none; }
+.card .fill { flex: 1; min-height: 0; overflow-y: auto; }
+.plot { flex: 1; min-height: 0; position: relative; }
+.plot > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.alerts { display: flex; gap: 8px; flex-wrap: nowrap; overflow: hidden; }
+.alerts:empty { display: none; }
+.alert { padding: 5px 11px; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
+.now .headline { margin: 6px 0 9px; }
+.now .note { margin-top: 8px; }
+.goals { margin-top: 9px; gap: 8px; }
+.goal { padding: 8px 11px; }
+.goal .gv { font-size: 16px; }
+.slot { padding: 5px 7px; }
+.sv-nums { grid-template-columns: 1fr 1.1fr .9fr 1.3fr; gap: 6px; }
+.sv-nums .s { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sv-nums > div { padding: 6px 9px; }
+.sv-nums .v { font-size: 16px; }
+.sv-nums .k { overflow: hidden; text-overflow: ellipsis; }
+#solver .plot { min-height: 112px; margin-top: 2px; }
+.sv-legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 11.5px; color: var(--muted); margin: 7px 0 0; }
+.sv-legend b { color: var(--ink); font-weight: 650; }
+.sv-legend .key { display: inline-block; width: 14px; height: 2px; vertical-align: middle; margin-right: 5px; }
+.dotk { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--flash-pk); margin-right: 5px; vertical-align: 0; }
+#solver .mixbar { margin-top: 6px; }
+#solver .caption { margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.spark { height: 22px; }
+.ag { padding: 6px 0; }
+#agents .ags { flex: 1; min-height: 0; overflow: hidden; }
+.pk-tiles { gap: 8px; }
+.pk-tile { padding: 6px 10px; }
+.pk-tile .v { font-size: 17px; }
+.legend { margin: 8px 0 2px; }
+.pk-now { margin: -2px 0 8px; }
+.cy summary { padding: 7px 2px; grid-template-columns: 92px minmax(0, 1fr) auto; gap: 10px; }
+.cy .more { padding-left: 2px; }
+.big { gap: 16px; }
+.big .v { font-size: 18px; }
+/* the search section: its head with the solver's vitals, its figures, the timeline and the peak range */
+.band { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, .95fr); }
+.main { grid-template-columns: minmax(0, 1fr); }
+#search .sh { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; flex-wrap: wrap; flex: none; }
+#search .sh h2 { margin: 0; }
+#search .spacer { flex: 1; }
+.vit { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.vit b { color: var(--ink); font-size: 14px; font-weight: 650; margin-right: 3px; }
+#search .pk-tiles { flex: none; }
+.sbody { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 2.4fr) minmax(0, 1fr); gap: 16px; margin-top: 10px; }
+.tl, .pr { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.tl-lg { margin: 0 0 4px; flex: none; }
+.effort { flex: none; height: 30px; margin-top: 2px; position: relative; cursor: default; }
+.effort > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.prh { font-size: 12.5px; margin-bottom: 4px; display: flex; gap: 8px; align-items: baseline; flex: none; }
+svg.pkc .band2 { fill: var(--ink); opacity: .04; }
+svg.pkc .eff-bg { fill: var(--bg); }
+svg.pkc .mark.now { opacity: .55; }
+/* results */
+.rs-k { display: flex; column-gap: 16px; row-gap: 6px; flex: none; flex-wrap: wrap; }
+.rs-k .v { font-size: 17px; font-weight: 650; letter-spacing: -.01em; white-space: nowrap; }
+.rs-k .v.w, .rs-k .w { color: var(--good); }
+.rs-k .l { color: var(--bad); }
+.rs-k .sep { color: var(--faint); margin: 0 3px; font-weight: 500; }
+.rs-k .k { font-size: 11.5px; color: var(--faint); }
+.rs-k > div:first-child .k { white-space: nowrap; }
+.rs-k > div { flex: none; max-width: 100%; }
+#results .plot { margin-top: 8px; }
+svg.rsc .zero { stroke: var(--muted); stroke-width: 1.2; }
+svg.rsc .mean { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; opacity: .7; }
+svg.rsc .trialband { fill: var(--accent-bg); }
+svg.rsc .rbar { transition: opacity .12s; }
+svg.rsc .rbar.dim { opacity: .35; }
+@media (max-width: 700px) {
+  body { overflow: auto; }
+  .screen { height: auto; }
+  .screen > .main { flex: none; }
+  .band, .main { grid-template-columns: 1fr; }
+  .plot { flex: none; height: 300px; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 </style>
 </head>
 <body>
-<div class="wrap">
+<div class="screen">
   <header>
-    <div><h1>Policy agent</h1><div class="sub">Minos SN107 · finds each round's best peak fast: propose, pick, climb — and trials each change live</div></div>
+    <div class="ttl"><h1>Policy agent</h1><div class="sub">find each round's best peak fast: propose, pick, climb</div></div>
     <div class="right">
       <span id="health" class="pill"><span class="dot"></span><span>…</span></span>
       <span id="auto" class="pill">Autonomy</span>
+      <button class="theme" id="fs" type="button" title="Full screen (F)" aria-label="Full screen">Full screen</button>
       <button class="theme" id="theme" type="button" aria-label="Switch light or dark theme">Theme</button>
     </div>
   </header>
   <div id="banner" class="banner" role="alert"></div>
   <div id="alerts" class="alerts" role="status"></div>
-
-  <section class="card now" id="now" aria-live="polite"></section>
-
-  <section class="card" id="peaks"></section>
-
-  <section class="card"><h2>Pipeline <span class="count" id="pcount"></span></h2><div id="pipeline"></div></section>
-
-  <section class="card" id="results"></section>
+  <div class="band">
+    <section class="card now" id="now" aria-live="polite"></section>
+    <section class="card live" id="agents"></section>
+    <section class="card"><h2>Pipeline <span class="count" id="pcount"></span></h2><div id="pipeline" class="fill"></div></section>
+    <section class="card" id="results"></section>
+  </div>
+  <div class="main">
+    <section class="card" id="search"></section>
+  </div>
 </div>
 <div class="tip" id="tip"></div>
 
@@ -207,6 +330,20 @@ const hm = ts => ts ? new Date(ts * 1000).toISOString().slice(11, 16) + 'Z' : '�
 const sgn = (x, d = 3) => x === null || x === undefined ? '—' : (x > 0 ? '+' : x < 0 ? '−' : '') + Math.abs(x).toFixed(d);
 const open = new Set();
 const rid2ts = r => r ? Date.parse(String(r).slice(0, 16) + ':00Z') / 1000 : null;
+
+(function fullscreen() {                              // the whole monitor: no tabs, no address bar (F, or the button)
+  const b = $('fs'), el = document.documentElement;
+  if (!b) return;
+  if (!el.requestFullscreen) { b.title = 'Press F11 for full screen'; b.textContent = 'F11: full screen'; b.disabled = true; return; }
+  const label = () => { b.textContent = document.fullscreenElement ? 'Exit full screen' : 'Full screen'; };
+  const toggle = () => (document.fullscreenElement ? document.exitFullscreen() : el.requestFullscreen())
+    .catch(() => { b.textContent = 'Press F11'; b.title = 'This viewer does not allow full screen from the page: press F11'; });
+  b.onclick = toggle;
+  document.addEventListener('fullscreenchange', label);
+  document.addEventListener('keydown', e => {
+    if ((e.key === 'f' || e.key === 'F') && !e.ctrlKey && !e.metaKey && !e.altKey && !/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) toggle();
+  });
+})();
 
 (function theme() {
   const saved = localStorage.getItem('pa-theme');
@@ -230,7 +367,7 @@ function header(h) {
 
 function alerts(list) {
   $('alerts').innerHTML = (list || []).map(a =>
-    `<div class="alert ${a.level}"><span class="ic">${a.level === 'critical' ? '!' : '•'}</span><span>${esc(a.text)}</span></div>`).join('');
+    `<div class="alert ${a.level}" title="${esc(a.text)}"><span class="ic">${a.level === 'critical' ? '!' : '•'}</span> ${esc(a.text)}</div>`).join('');
 }
 
 function trial(t) {
@@ -250,7 +387,7 @@ function trial(t) {
     const v = {won: sgn(s.margin), lost: sgn(s.margin), tie: sgn(s.margin), scoring: 'scoring', running: `min ${Math.round(s.minute || 0)}`,
       'sat out': 'sat out', next: 'next', todo: '—'}[s.state] ?? s.state;
     const tip = `round ${i + 1} · ${when}` + (s.margin != null ? ` · margin ${sgn(s.margin)} · rank ${s.rank ?? '—'}` : ` · ${s.state}`);
-    return `<div class="slot ${esc(s.state.replace(' ', '-'))}" title="${esc(tip)}"><div class="t">${i + 1} · ${esc(when)}</div><div class="v">${esc(v)}</div></div>`;
+    return `<div class="slot ${esc(s.state.replace(' ', '-'))}" title="${esc(tip)}"><div class="t">${esc(when)}</div><div class="v">${esc(v)}</div></div>`;
   };
   const slots = (t.slots || []).length ? `<div class="slots" aria-label="The trial's ${t.n_trial} rounds">${t.slots.map(slot).join('')}</div>` : '';
   // what it must do to be kept: each frozen rejection condition turned around, with its reading now
@@ -273,233 +410,291 @@ function trial(t) {
     <div class="note">${t.note ? esc(t.note) + ' · ' : ''}<span class="mono">${esc(t.bundle || '')} · ${esc(t.cycle)}</span></div>`;
 }
 
-// ---- the live round's peaks: proposed, climbing, retired, leading; the champion and where it came from ----------------
+// ---- the search: the main search and the peaks of the live round on one timeline, the highest peaks as a range --------
 const PK_CHIP = {leading: ['good', 'leads'], ranked: ['working', 'climbing'], probing: ['waiting', 'probing'],
   closed: ['pending', 'search ended'], open_end: ['pending', 'open at the end'], retired: ['pending', 'retired']};
+const PK_OPEN = new Set(['probing', 'ranked', 'leading']);
+const RANGE_N = 12;                                       // the peak range: the highest peaks only, so each one reads
 
-function recentPeaks(rs) {
-  if (!rs.length) return '';
-  return `<div class="sub2">Earlier rounds with peaks</div><div class="tbl-wrap"><table class="pk"><thead><tr><th>Round</th>
-    <th class="r">Proposed</th><th class="r">Peaks that led</th><th>Best peak</th><th class="r">Final</th><th>Final from</th>
-    <th class="r">Margin</th></tr></thead><tbody>` + rs.map(r => `<tr><td class="num">${hm(rid2ts(r.round))}</td>
-    <td class="r num">${r.proposed}</td><td class="r num">${r.peaks_led} · ${r.lead_steps} step(s)</td>
-    <td><span class="mono">${esc(r.best_peak || '—')}</span> <span class="num muted">${r.best_peak_score != null ? r.best_peak_score.toFixed(3) : ''}</span></td>
-    <td class="r num">${r.final != null ? r.final.toFixed(3) : '—'}</td><td>${r.final_peak ? `<span class="mono">${esc(r.final_peak)}</span>` : 'rest of the search'}</td>
-    <td class="r num">${sgn(r.margin)}</td></tr>`).join('') + '</tbody></table></div>';
+function niceTicks(lo, hi, n) {                          // clean ticks and the decimals they need
+  const raw = (hi - lo) / n, mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  const step = [1, 2, 2.5, 5, 10].map(f => f * mag).find(s => s >= raw);
+  let dec = 0;
+  while (dec < 6 && Math.abs(Math.round(step * 10 ** dec) - step * 10 ** dec) > 1e-6) dec++;
+  const out = [];
+  for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) out.push(v);
+  return {ticks: out, dec};
+}
+const stepPath = (pts, X, Y, end) => {                   // a step line through [[x, y], ...], held level to `end`
+  let d = `M${X(pts[0][0]).toFixed(1)},${Y(pts[0][1]).toFixed(1)}`;
+  for (let i = 1; i < pts.length; i++) d += `H${X(pts[i][0]).toFixed(1)}V${Y(pts[i][1]).toFixed(1)}`;
+  return d + (end != null && end > pts[pts.length - 1][0] ? `H${X(end).toFixed(1)}` : '');
+};
+function tipRows(e, rows) {                               // the one tooltip: values lead, labels follow
+  const tip = $('tip');
+  tip.replaceChildren();
+  rows.forEach(([v, l, color]) => {
+    const r = document.createElement('div'); r.className = 'row';
+    if (color) { const k = document.createElement('i'); k.className = 'keyline'; k.style.background = color; r.appendChild(k); }
+    if (v !== '') { const b = document.createElement('b'); b.textContent = v; r.appendChild(b); }
+    const s = document.createElement('span'); s.textContent = l; r.appendChild(s);
+    tip.appendChild(r);
+  });
+  const vw = window.innerWidth / ZOOM, vh = window.innerHeight / ZOOM, x = e.clientX / ZOOM, y = e.clientY / ZOOM;
+  const tw = tip.offsetWidth, th = tip.offsetHeight;
+  tip.style.left = (x + 14 + tw > vw - 4 ? Math.max(4, x - 14 - tw) : x + 14) + 'px';
+  tip.style.top = (y - 20 + th > vh - 4 ? Math.max(4, vh - 4 - th) : Math.max(4, y - 20)) + 'px';
+  tip.style.opacity = 1;
 }
 
-function peaks(pk) {
-  const el = $('peaks');
-  pk = pk || {};
-  const list = pk.peaks || [], c = pk.counts || {}, rt = rid2ts(pk.round), live = pk.state === 'on';
-  const ons = pk.on || [];
-  const note = {off: 'the portfolio is off on the live miner', none: 'no round logged yet', ended: 'round over',
-    sits_out: `the miner sits this round out · next round ${hm(pk.next_round)}`,
-    waiting: 'the portfolio switches on after the opening',
-    on: ons.length ? `on since minute ${ons[ons.length - 1].minute.toFixed(1)} · search #${pk.search}` : 'on'}[pk.state] || '';
-  const minute = pk.minute != null && pk.state !== 'ended' && pk.state !== 'sits_out' ? ` · minute ${Math.min(72, Math.max(0, pk.minute)).toFixed(0)} of 72` : '';
-  const head = `<h2>Peaks · round ${rt ? hm(rt) : '—'}${esc(minute)} <span class="count">${esc(note)}</span></h2>`;
-  const recent = recentPeaks(pk.recent || []);
-  if (!list.length) {
-    const why = pk.state === 'sits_out' ? `The miner was restarted at ${hm(pk.sits_out.restarted)}, inside this round, and sits it out: the peaks start with round ${hm(pk.sits_out.next_round)}.`
-      : pk.state === 'off' ? 'MINOS_V2_SUPPLY_PEAKS is not 1 in the live .env: the search runs without the peak portfolio.'
-      : pk.state === 'waiting' ? 'The portfolio proposes its first peaks once the opening is done (its cold queue empty and 200 configs scored).'
-      : 'No peak proposed yet in this round.';
-    el.innerHTML = head + `<div class="empty">${esc(why)}</div>` + recent;
-    return;
-  }
-
+function search(st) {
+  const el = $('search'), pk = st.peaks || {}, sv = (st.live || {}).solver || {}, sup = sv.sup || {};
+  const prev = pk.shown_round && pk.shown_round !== pk.round;           // the live round has no peak yet
+  const list = prev ? [] : (pk.peaks || []), c = prev ? {} : (pk.counts || {});
+  const rt = rid2ts(sv.round || pk.round), tr = sv.trail || [], steps = sv.steps || {};
+  const [tone, word] = SV_STATE[sv.state] || ['pending', sv.state || '—'];
+  const nS = (sv.restarts || []).length;
+  const mins = sv.minute != null && sv.state !== 'idle' ? ` · minute ${Math.max(0, Math.min(72, sv.minute)).toFixed(0)} of 72` : '';
+  const head = `<div class="sh"><h2>Search <span class="count">round ${rt ? hm(rt) : '—'}${mins}${nS ? ` · search #${nS}` : ''}</span></h2>
+      <span class="state ${tone}">${sv.state === 'searching' || sv.state === 'starting' ? '<i class="pulse"></i>' : ''}${esc(word)}</span><span class="spacer"></span>
+      <span class="vit"><b class="num" id="svRate">${sup.rate != null && sv.state === 'searching' ? sup.rate.toFixed(1) : '—'}</b> launches/s</span>
+      <span class="vit"><b class="num" id="svRes">${sup.results != null ? fmtInt(sup.results) : '—'}</b> results</span>
+      <span class="vit"><b class="num">${sup.lanes ? `${sv.state === 'searching' ? sup.inflight : 0}/${sup.lanes}` : '—'}</b> lanes</span></div>`;
+  // the live round in one line when its peaks have not started (the seed phase), or the miner sits it out, or is off
+  const sd = pk.seed, eta = sd ? Math.max(0, sd.eta_s - (Date.now() / 1000 - (sd.ts || Date.now() / 1000))) : null;
+  const nowLine = pk.state === 'waiting' ? (sd ? `The seed phase is running: ${fmtInt(sd.left)} seed config(s) to launch; the peaks start ${eta > 5 ? `in about ${eta < 90 ? Math.round(eta) + ' s' : Math.round(eta / 60) + ' min'}` : 'any moment'}.` : 'The peaks start when the seed phase ends.')
+    : pk.state === 'sits_out' ? `The miner was restarted at ${hm(pk.sits_out.restarted)} inside this round and sits it out; the search starts again at ${hm(pk.sits_out.next_round)}.`
+    : pk.state === 'off' ? 'MINOS_V2_SUPPLY_PEAKS is not 1 in the live .env: the search runs without the peak portfolio.' : '';
   // the figures
-  const ch = pk.champion, bp = pk.best_peak;
-  const chSub = !ch ? (bp ? `best peak ${bp.id} ${bp.best.toFixed(4)}` : '')
-    : ch.peak ? `from ${ch.peak}, a peak's lead${ch.post ? ` · post #${ch.post}` : ''}`
-    : `from the rest of the search${bp ? ` · best peak ${bp.id} ${Math.abs(bp.best - ch.score) < 5e-5 ? 'level with it' : sgn(bp.best - ch.score, 4)}` : ''}`;
-  const tile = (k, v, sub) => `<div class="pk-tile"><div class="k">${esc(k)}</div><div class="v num">${v}</div><div class="s" title="${esc(sub)}">${esc(sub)}</div></div>`;
+  const best = sv.champion ? sv.champion.score : (tr.length ? tr[tr.length - 1][1] : null), ch = prev ? null : pk.champion;
+  const share = Math.round(((sup.mix || {}).peaks || 0) * 100);
+  const tile = (k, v, sub, cls) => `<div class="pk-tile ${cls || ''}"><div class="k">${esc(k)}</div><div class="v num">${v}</div><div class="s" title="${esc(sub)}">${esc(sub)}</div></div>`;
   const tiles = `<div class="pk-tiles">
-    ${tile('Proposed', c.proposed ?? 0, 'distinct peaks')}
-    ${tile('Open now', live ? (c.open ?? 0) : '—', live ? `${c.probing ?? 0} probing` : 'the round is over')}
+    ${tile('Round best', best != null ? best.toFixed(4) : '—', tr.length ? `steps: main search ${steps.main ?? 0} · peaks ${steps.peaks ?? 0}` : 'no champion yet', 'lead')}
+    ${tile('Champion we posted', ch ? ch.score.toFixed(4) : '—', ch ? (ch.peak ? `from peak ${ch.peak}` : 'from the main search') + (ch.post ? ` · post #${ch.post}` : '') : '—')}
+    ${tile('Peaks proposed', c.proposed ?? 0, `${c.open ?? 0} open · ${c.probing ?? 0} probing`)}
     ${tile('Retired', c.retired ?? 0, 'below the leader, or merged')}
-    ${tile('Generations', c.gens ?? 0, `${c.scored ?? 0} children scored`)}
-    ${tile('Led the round', c.peaks_led ?? 0, `${c.lead_steps ?? 0} round-best step(s)`)}
-    ${tile(ch && ch.final ? 'Final config' : 'Champion now', ch ? ch.score.toFixed(4) : '—', chSub)}</div>`;
+    ${tile('Led their search', c.peaks_led ?? 0, `peak(s) · ${c.lead_steps ?? 0} step(s)`)}
+    ${tile('Climbing work', c.gens ?? 0, `generations · ${fmtInt(c.scored ?? 0)} children · ${share}% of launches now`)}</div>`;
+  const named = list.filter(p => p.slot).sort((a, b) => a.slot - b.slot);
+  const legend = `<div class="legend tl-lg"><span><i class="key" style="background:var(--ink)"></i>round best</span>`
+    + `<span><i class="dotk"></i>a peak's step</span>`
+    + `<span><i class="key thin" style="background:var(--muted)"></i>a restarted search</span>`
+    + `<span><i class="key thin" style="background:var(--faint)"></i>peak lifelines</span><span><i class="key" style="background:var(--flash-pk)"></i>peaks' share of launches (strip)</span>`
+    + named.map(p => `<span><i class="key" style="background:var(--s${p.slot})"></i>${esc(p.id)}</span>`).join('') + '</div>';
+  el.innerHTML = head + (nowLine ? `<div class="pk-now"><span class="state waiting"><i class="pulse"></i>now</span><span>${esc(nowLine)}</span></div>` : '') + tiles
+    + `<div class="sbody"><div class="tl">${legend}<div class="plot" id="tlplot"></div><div class="effort" id="tlEffort"></div></div>`
+    + `<div class="pr"><div class="prh"><b>Peak range</b> <span class="count" id="prNote"></span></div><div class="plot" id="prplot"></div></div></div>`;
+  timeline(sv, list, prev ? {} : pk);                    // the previous round's record never draws on this round
+  effort(sv);
+  range(pk, prev);
+}
 
-  // the landscape: every peak a mountain -- its summit the best score it reached, a line across it the score it was
-  // founded on, a hollow dot where its climb points; peaks sit by how alike their settings are (the miner's own config
-  // distance on one axis), the champion we posted in ink
-  const land = pk.land || {}, champ = land.champion, lead = pk.leader || [], lastOf = a => a[a.length - 1];
-  const W = 1000, H = 290, L = 58, R = 24, T = 26, B = 22, pw = W - L - R, ph = H - T - B;
-  const nodes = list.filter(p => p.x != null).map(p => ({p, x: p.x})).concat(champ ? [{p: null, x: 0, champ: true}] : [])
-    .sort((a, b) => a.x - b.x);
-  const gapU = (land.d_min || 0.35) * 0.5;               // distinct peaks are >= d_min apart in the full space
+function timeline(sv, list, pk) {
+  const box = $('tlplot');
+  const tr = sv.trail || [], W = Math.round(box.clientWidth) || 900, H = Math.round(box.clientHeight) || 300;
+  const L = 46, R = 10, T = 18, B = 16, pw = W - L - R, ph = H - T - B, X1 = 72;
+  const X = m => L + Math.max(0, Math.min(X1, m)) / X1 * pw;
+  const nowM = (sv.state === 'searching' || sv.state === 'starting') && sv.minute != null ? Math.min(X1, Math.max(0, sv.minute)) : (tr.length ? tr[tr.length - 1][0] : 0);
+  // each restarted search's own best, from the portfolio's record (search #0's is the round best itself)
+  const bySearch = {};
+  (pk.leader || []).forEach(q => { if (q[2] > 0) (bySearch[q[2]] = bySearch[q[2]] || []).push([q[0], q[1]]); });
+  if (!Object.keys(bySearch).length && sv.search_line) bySearch[sv.search_line.n] = sv.search_line.pts || [];
+  // the scale: the round's climb and the peaks near it; what starts far below enters from the floor
+  const vals = tr.map(p => p[1]).concat(...list.map(p => (p.pts || []).map(q => q[1]))).sort((a, b) => a - b);
+  let hi = vals.length ? vals[vals.length - 1] : 1, lo = vals.length ? vals[Math.floor(vals.length * 0.12)] : 0;
+  if (hi - lo < 0.01) lo = hi - 0.01;
+  const pad = (hi - lo) * 0.06;
+  lo -= pad; hi += pad;
+  const Y = v => T + (hi - Math.max(lo, Math.min(hi, v))) / (hi - lo) * ph;
+  const yt = niceTicks(lo, hi, 4);
+  let g = (vals.length ? yt.ticks : []).map(v => `<line class="grid" x1="${L}" x2="${W - R}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}"></line><text class="tick" x="${L - 6}" y="${(Y(v) + 4).toFixed(1)}" text-anchor="end">${v.toFixed(yt.dec)}</text>`).join('');
+  g += [0, 12, 24, 36, 48, 60, 72].map(m => `<text class="tick" x="${X(m).toFixed(1)}" y="${H - 3}" text-anchor="${m === 0 ? 'start' : m === 72 ? 'end' : 'middle'}">${m === 72 ? '72 min' : m}</text>`).join('');
+  // the searches as bands: search #0 from the start, each restart opens the next
+  const starts = [0].concat((sv.restarts || []).map(r => r.minute));
+  const bands = starts.map((m, i) => {
+    const x0 = X(m), x1 = X(i + 1 < starts.length ? starts[i + 1] : Math.max(nowM, m));
+    return (i % 2 ? `<rect x="${x0.toFixed(1)}" y="${T}" width="${Math.max(0, x1 - x0).toFixed(1)}" height="${ph}" class="band2"></rect>` : '')
+      + `<text class="tick" x="${(x0 + 4).toFixed(1)}" y="${T - 5}">search #${i}</text>`
+      + (i ? `<line class="mark" x1="${x0.toFixed(1)}" x2="${x0.toFixed(1)}" y1="${T}" y2="${T + ph}"></line>` : '');
+  }).join('') + (sv.state === 'searching' || sv.state === 'starting' ? `<line class="mark now" x1="${X(nowM).toFixed(1)}" x2="${X(nowM).toFixed(1)}" y1="${T}" y2="${T + ph}"></line>` : '');
+  // every peak's lifeline: from its founding to its retirement (or now), at the height it reached
+  const endOf = p => p.status === 'retired' && p.t_end != null ? p.t_end : PK_OPEN.has(p.status) ? nowM : (p.pts && p.pts.length ? p.pts[p.pts.length - 1][0] : p.t_found);
+  const life = p => {
+    const pts = p.pts && p.pts.length ? p.pts : [[p.t_found, p.found]];
+    return stepPath(pts, X, Y, endOf(p));
+  };
+  const grey = list.filter(p => !p.slot).map(p => {
+    const on = PK_OPEN.has(p.status);
+    return `<path d="${life(p)}" fill="none" stroke="${on ? 'var(--muted)' : 'var(--faint)'}" stroke-width="${on ? 1.4 : 1}" opacity="${on ? .9 : .45}"></path>`
+      + `<circle cx="${X(p.t_found).toFixed(1)}" cy="${Y(p.found).toFixed(1)}" r="1.8" fill="var(--faint)" opacity=".7"></circle>`;
+  }).join('');
+  const namedL = list.filter(p => p.slot).map(p => `<path d="${life(p)}" fill="none" stroke="var(--s${p.slot})" stroke-width="2" stroke-linejoin="round"></path>`
+    + `<circle cx="${X(p.t_found).toFixed(1)}" cy="${Y(p.found).toFixed(1)}" r="3.2" fill="var(--s${p.slot})" stroke="var(--surface)" stroke-width="1.5"></circle>`).join('');
+  const searches = Object.entries(bySearch).map(([n, pts]) => pts.length > 1 ? `<path d="${stepPath(pts, X, Y, nowM)}" fill="none" stroke="var(--muted)" stroke-width="1.4" stroke-linejoin="round"></path>` : '').join('');
+  const main = tr.length ? `<path d="${stepPath(tr, X, Y, nowM)}" fill="none" stroke="var(--ink)" stroke-width="2.2" stroke-linejoin="round"></path>`
+    : `<text class="tick" x="${(L + pw / 2).toFixed(1)}" y="${(T + ph / 2).toFixed(1)}" text-anchor="middle">The round's best is drawn from its first champion (a few minutes into the round).</text>`;
+  const dots = tr.filter(p => p[2]).map(p => `<circle cx="${X(p[0]).toFixed(1)}" cy="${Y(p[1]).toFixed(1)}" r="4.2" fill="var(--flash-pk)" stroke="var(--surface)" stroke-width="2"><title>${esc(p[2])} made the round best ${p[1].toFixed(4)} at minute ${p[0].toFixed(1)}</title></circle>`).join('');
+  const lastV = tr.length ? tr[tr.length - 1][1] : null;
+  const endLab = lastV != null ? `<text class="lbl" x="${Math.min(W - R - 4, X(nowM) + 6).toFixed(1)}" y="${(Y(lastV) - 6).toFixed(1)}" text-anchor="${X(nowM) + 70 > W - R ? 'end' : 'start'}">${lastV.toFixed(4)}</text>` : '';
+  box.innerHTML = `<svg class="pkc" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="The round's search over time: the round best, each restarted search, and every peak's lifeline">
+    <defs><clipPath id="tlclip"><rect x="${L}" y="${T - 2}" width="${pw + 2}" height="${ph + 4}"></rect></clipPath></defs>
+    ${g}${bands}<g clip-path="url(#tlclip)">${grey}${searches}${namedL}${main}${dots}</g>${endLab}
+    <line class="cross" id="tlx" x1="0" x2="0" y1="${T}" y2="${T + ph}"></line><rect id="tlhit" x="${L}" y="${T}" width="${pw}" height="${ph}" fill="transparent"></rect></svg>`;
+  const svg = box.querySelector('svg'), hit = $('tlhit'), cross = $('tlx');
+  const at = (pts, m) => { let v = null; for (const q of pts) { if (q[0] <= m + 1e-9) v = q; else break; } return v; };
+  hit.onpointermove = e => {
+    const b = svg.getBoundingClientRect(), m = Math.max(0, Math.min(X1, ((e.clientX - b.left) / b.width * W - L) / pw * X1));
+    cross.setAttribute('x1', X(m)); cross.setAttribute('x2', X(m)); cross.style.opacity = 1;
+    const rows = [['', `round minute ${m.toFixed(1)}`]], rb = at(tr, m);
+    if (rb) rows.push([rb[1].toFixed(4), `round best · last step by ${rb[2] ? 'peak ' + rb[2] : 'the main search'} (minute ${rb[0].toFixed(1)})`, 'var(--ink)']);
+    Object.entries(bySearch).forEach(([n, pts]) => { const q = at(pts, m); if (q) rows.push([q[1].toFixed(4), `search #${n}'s own best`, 'var(--muted)']); });
+    const alive = list.filter(p => p.t_found <= m && m <= endOf(p));
+    if (alive.length) {
+      const top = alive.reduce((a, p) => { const q = at(p.pts || [], m); const v = q ? q[1] : p.found; return !a || v > a.v ? {p, v} : a; }, null);
+      rows.push([String(alive.length), `peak(s) alive · highest ${top.p.id} ${top.v.toFixed(4)}`, top.p.slot ? `var(--s${top.p.slot})` : 'var(--faint)']);
+    }
+    tipRows(e, rows);
+  };
+  hit.onpointerleave = () => { $('tip').style.opacity = 0; cross.style.opacity = 0; };
+}
+
+function effort(sv) {                                     // the peaks' share of the launches over the round, under the timeline
+  const box = $('tlEffort'), hs = sv.hist || [];
+  const W = Math.round(box.clientWidth) || 900, H = Math.round(box.clientHeight) || 30, L = 46, R = 10, X1 = 72;
+  const top = Math.max(0.3, ...hs.map(q => q[1] * 1.15));  // the scale: 0 to 30 % (or the highest share)
+  const X = m => L + Math.max(0, Math.min(X1, m)) / X1 * (W - L - R), Y = v => H - 2 - Math.min(1, v / top) * (H - 6);
+  const now = hs.length ? hs[hs.length - 1] : null;
+  let area = '';
+  if (hs.length > 1) {
+    area = `M${X(hs[0][0]).toFixed(1)},${Y(0).toFixed(1)}` + hs.map(q => `L${X(q[0]).toFixed(1)},${Y(Math.min(1, q[1])).toFixed(1)}`).join('') + `L${X(hs[hs.length - 1][0]).toFixed(1)},${Y(0).toFixed(1)}Z`;
+  }
+  box.innerHTML = `<svg class="pkc" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="The peaks' share of the launches over the round">
+    <rect x="${L}" y="2" width="${W - L - R}" height="${H - 4}" rx="3" class="eff-bg"></rect>
+    ${area ? `<path d="${area}" fill="var(--flash-pk)" opacity=".85"></path>` : ''}
+    <text class="tick" x="${L - 6}" y="${H / 2 + 4}" text-anchor="end">${now ? Math.round(now[1] * 100) + '%' : '—'}</text></svg>`;
+  box.title = `The peaks' share of the launches every 30 s (the strip's top is ${Math.round(top * 100)} %); the rest goes to the main search (SMAC3, polish, family, branch)`;
+}
+
+function range(pk, prev) {                                // the highest peaks as mountains, placed by how alike they are
+  const box = $('prplot'), land = pk.land || {}, champ = land.champion;
+  const all = (pk.peaks || []).filter(p => p.x != null);
+  const nm = all.filter(p => p.slot);
+  const top = nm.concat(all.filter(p => !p.slot).sort((a, b) => b.best - a.best).slice(0, Math.max(0, RANGE_N - nm.length)));
+  $('prNote').textContent = all.length ? `${prev ? 'previous round · ' : ''}the ${top.length} highest and named of ${(pk.peaks || []).length}${champ ? ' · and the champion' : ''}` : '';
+  if (!top.length && !champ) { box.innerHTML = '<div class="empty">No peak yet.</div>'; return; }
+  const W = Math.round(box.clientWidth) || 400, H = Math.round(box.clientHeight) || 300, L = 46, R = 10, T = 22, B = 8, pw = W - L - R, ph = H - T - B;
+  const nodes = top.map(p => ({p, x: p.x})).concat(champ ? [{p: null, x: 0, champ: true}] : []).sort((a, b) => a.x - b.x);
+  const gapU = (land.d_min || 0.35) * 0.5;
   for (let i = 1; i < nodes.length; i++) if (nodes[i].x - nodes[i - 1].x < gapU) nodes[i].x = nodes[i - 1].x + gapU;
-  const x0 = (nodes.length ? nodes[0].x : 0) - 1.4 * gapU, x1 = (nodes.length ? nodes[nodes.length - 1].x : 0) + 1.4 * gapU;
-  const X = u => L + (u - x0) / (x1 - x0) * pw;
-  const sig = Math.max(3, Math.min(26, 0.42 * gapU / (x1 - x0) * pw));
-  const sBest = lead.length ? lastOf(lead)[1] : null;
-  const hv = nodes.map(n => n.champ ? champ.score : n.p.best)
-    .concat(nodes.filter(n => !n.champ).map(n => n.p.found), sBest != null ? [sBest] : [],
-      nodes.filter(n => n.p && n.p.slot && n.p.proj > n.p.best).map(n => n.p.proj));
+  const x0 = nodes[0].x - 1.2 * gapU, x1 = nodes[nodes.length - 1].x + 1.2 * gapU;
+  const X = u => L + (u - x0) / (x1 - x0) * pw, sig = Math.max(4, Math.min(30, 0.45 * gapU / (x1 - x0) * pw));
+  const hv = nodes.map(n => n.champ ? champ.score : n.p.best).concat(nodes.filter(n => n.p).map(n => n.p.found));
   let lo = Math.min(...hv), hi = Math.max(...hv);
   const pad = Math.max((hi - lo) * 0.1, 0.002);
-  lo -= pad; hi += pad * 1.6;
-  const y = v => T + (hi - v) / (hi - lo) * ph, yb = T + ph;
-  const raw = (hi - lo) / 4, mag = Math.pow(10, Math.floor(Math.log10(raw))), nice = [1, 2, 2.5, 5, 10].map(f => f * mag).find(s => s >= raw);
-  let dec = 0;
-  while (dec < 6 && Math.abs(Math.round(nice * 10 ** dec) - nice * 10 ** dec) > 1e-6) dec++;
-  let yt = '';
-  for (let v = Math.ceil(lo / nice) * nice; v <= hi + 1e-9; v += nice)
-    yt += `<line class="grid" x1="${L}" x2="${W - R}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}"></line><text class="tick" x="${L - 8}" y="${(y(v) + 4).toFixed(1)}" text-anchor="end">${v.toFixed(dec)}</text>`;
-  const mountain = (cx, top) => {                         // a smooth summit, 3 sigma each side, on the valley floor
+  lo -= pad; hi += pad * 0.4;
+  const Y = v => T + (hi - v) / (hi - lo) * ph, yb = T + ph;
+  const yt = niceTicks(lo, hi, 3);
+  let g = yt.ticks.map(v => `<line class="grid" x1="${L}" x2="${W - R}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}"></line><text class="tick" x="${L - 6}" y="${(Y(v) + 4).toFixed(1)}" text-anchor="end">${v.toFixed(yt.dec)}</text>`).join('');
+  const shape = (cx, top) => {
     let line = '';
-    for (let i = 0; i <= 36; i++) {
-      const u = -3 + i / 6;
-      line += `${i ? 'L' : 'M'}${(cx + u * sig).toFixed(1)},${(yb - (yb - top) * Math.exp(-u * u / 2)).toFixed(1)}`;
-    }
+    for (let i = 0; i <= 36; i++) { const u = -3 + i / 6; line += `${i ? 'L' : 'M'}${(cx + u * sig).toFixed(1)},${(yb - (yb - top) * Math.exp(-u * u / 2)).toFixed(1)}`; }
     return {fill: `M${(cx - 3 * sig).toFixed(1)},${yb}` + line.replace(/^M/, 'L') + `L${(cx + 3 * sig).toFixed(1)},${yb}Z`, line};
   };
-  const halfAt = (top, lev) => (lev >= yb || lev <= top) ? 0 : sig * Math.sqrt(2 * Math.log((yb - top) / (yb - lev)));
-  const look = n => n.champ ? {c: 'var(--ink)', f: .12, w: 2, o: .9} : n.p.slot ? {c: `var(--s${n.p.slot})`, f: .22, w: 2, o: 1}
-    : {c: 'var(--faint)', f: n.p.status === 'retired' ? .07 : .12, w: 1, o: n.p.status === 'retired' ? .5 : .8};
-  // back to front: the grey peaks (tallest first), then the champion and the coloured peaks on top of them
+  const look = n => n.champ ? ['var(--ink)', .14, 2] : n.p.slot ? [`var(--s${n.p.slot})`, .24, 2] : ['var(--faint)', PK_OPEN.has(n.p.status) ? .16 : .1, 1];
   const key = n => (n.champ || (n.p && n.p.slot) ? 1e6 : 0) - (n.champ ? champ.score : n.p.best);
-  const back2front = nodes.slice().sort((a, b) => key(a) - key(b));
   let shapes = '', marks = '';
-  back2front.forEach(n => {
-    const cx = X(n.x), h = n.champ ? champ.score : n.p.best, top = y(h), s = look(n), m = mountain(cx, top);
-    shapes += `<path d="${m.fill}" fill="${s.c}" fill-opacity="${s.f}"></path>`
-      + `<path d="${m.line}" fill="none" stroke="var(--surface)" stroke-width="${s.w + 2}" stroke-linejoin="round"></path>`
-      + `<path d="${m.line}" fill="none" stroke="${s.c}" stroke-width="${s.w}" stroke-opacity="${s.o}" stroke-linejoin="round" stroke-linecap="round"></path>`;
-    if (n.p && (n.p.slot || n.champ)) {
-      const yf = y(n.p.found), hw = halfAt(top, yf);
-      if (hw > 2) marks += `<line x1="${(cx - hw).toFixed(1)}" x2="${(cx + hw).toFixed(1)}" y1="${yf.toFixed(1)}" y2="${yf.toFixed(1)}" stroke="${s.c}" stroke-width="1.5"></line>`;
-      if (n.p.proj > n.p.best + 1e-4) marks += `<line x1="${cx.toFixed(1)}" x2="${cx.toFixed(1)}" y1="${top.toFixed(1)}" y2="${y(n.p.proj).toFixed(1)}" stroke="${s.c}" stroke-width="1"></line>`
-        + `<circle cx="${cx.toFixed(1)}" cy="${y(n.p.proj).toFixed(1)}" r="3.5" fill="var(--surface)" stroke="${s.c}" stroke-width="1.5"></circle>`;
+  nodes.slice().sort((a, b) => key(a) - key(b)).forEach(n => {
+    const cx = X(n.x), h = n.champ ? champ.score : n.p.best, top = Y(h), [c, f, w] = look(n), m = shape(cx, top);
+    shapes += `<path d="${m.fill}" fill="${c}" fill-opacity="${f}"></path><path d="${m.line}" fill="none" stroke="var(--surface)" stroke-width="${w + 2}"></path><path d="${m.line}" fill="none" stroke="${c}" stroke-width="${w}"></path>`;
+    if (n.p && n.p.found < n.p.best - 1e-4) {
+      const yf = Y(n.p.found), hw = (yf >= yb || yf <= top) ? 0 : sig * Math.sqrt(2 * Math.log((yb - top) / (yb - yf)));
+      if (hw > 2) marks += `<line x1="${(cx - hw).toFixed(1)}" x2="${(cx + hw).toFixed(1)}" y1="${yf.toFixed(1)}" y2="${yf.toFixed(1)}" stroke="${c}" stroke-width="1.3"></line>`;
     }
-    const big = n.champ || (n.p && n.p.slot), led = n.p && n.p.led > 0;
-    marks += `<circle cx="${cx.toFixed(1)}" cy="${top.toFixed(1)}" r="${led ? 5.5 : big ? 4 : 2.2}" fill="${s.c}" fill-opacity="${big || led ? 1 : s.o}" stroke="var(--surface)" stroke-width="${big || led ? 2 : 1}"></circle>`;
+    const led = n.p && n.p.led > 0;
+    marks += `<circle cx="${cx.toFixed(1)}" cy="${top.toFixed(1)}" r="${led ? 4.6 : (n.champ || n.p.slot) ? 3.6 : 2.4}" fill="${led ? 'var(--flash-pk)' : c}" stroke="var(--surface)" stroke-width="1.5"></circle>`;
     n.cx = cx; n.top = top;
   });
-  const sLine = sBest != null ? `<line x1="${L}" x2="${W - R}" y1="${y(sBest).toFixed(1)}" y2="${y(sBest).toFixed(1)}" stroke="var(--ink)" stroke-width="1" opacity=".45"></line>` : '';
-  // summit labels: the champion, then the coloured peaks; one that would overlap a placed label is left to the legend
-  const want = nodes.filter(n => n.champ).map(n => ({t: 'champion', n})).concat(nodes.filter(n => n.p && n.p.slot).sort((a, b) => a.p.slot - b.p.slot).map(n => ({t: n.p.id, n})));
-  const placedL = [];
-  want.forEach(o => {
-    const pj = o.n.p && o.n.p.proj > o.n.p.best + 1e-4 ? y(o.n.p.proj) - 4 : o.n.top;   // above its projection too
-    const w = 7 * o.t.length + 6, lx = o.n.cx - w / 2, ly = Math.min(o.n.top, pj) - 10;
-    if (!placedL.some(q => Math.abs(q.ly - ly) < 13 && lx < q.lx + q.w && q.lx < lx + w)) placedL.push({t: o.t, lx, ly, w, cx: o.n.cx});
+  const placed = [];
+  nodes.filter(n => n.champ || n.p.slot).forEach(n => {
+    const t = n.champ ? 'champion' : n.p.id, w = 7 * t.length + 6, lx = n.cx - w / 2, ly = n.top - 9;
+    if (!placed.some(q => Math.abs(q.ly - ly) < 13 && lx < q.lx + q.w && q.lx < lx + w)) placed.push({t, lx, ly, w, cx: n.cx});
   });
-  const labels = placedL.map(q => `<text class="lbl" x="${q.cx.toFixed(1)}" y="${q.ly.toFixed(1)}" text-anchor="middle">${esc(q.t)}</text>`).join('');
-  const chart = nodes.length ? `<svg class="pkc" id="pkc" viewBox="0 0 ${W} ${H}" role="img" aria-label="The round's peaks as mountains: height is the best score each reached; the table below lists every value">
-    ${yt}${sLine}<g>${shapes}${marks}</g>${labels}
-    <rect id="pkhit" x="${L}" y="${T - 20}" width="${pw}" height="${ph + 20}" fill="transparent"></rect></svg>`
-    : `<div class="empty" style="margin-top:12px">The landscape appears once the round's settings and the champion's config can be read.</div>`;
-  const colored = list.filter(p => p.slot).sort((a, b) => a.slot - b.slot);
-  const legend = `<div class="legend">${champ ? '<span><i class="key" style="background:var(--ink)"></i>champion we posted</span>' : ''}${colored.map(p =>
-    `<span><i class="key" style="background:var(--s${p.slot})"></i>${esc(p.id)}</span>`).join('')}<span><i class="key thin" style="background:var(--faint)"></i>other peaks</span>${sBest != null ? `<span><i class="key thin" style="background:var(--ink)"></i>search best ${sBest.toFixed(4)}</span>` : ''}<span>— founded at</span><span>○ where its climb points</span><span>● larger: led the round</span></div>`;
-
-  // every peak in numbers: the open ones first, then the rest by height
-  const order = {leading: 0, ranked: 1, probing: 2, open_end: 3, closed: 3, retired: 4};
-  const rows = list.slice().sort((a, b) => (order[a.status] - order[b.status]) || (b.best - a.best));
-  const shown = rows.slice(0, 10);
-  const table = `<div class="tbl-wrap" style="margin-top:12px"><table class="pk"><thead><tr><th>Peak</th><th>Status</th><th class="r">Founded</th>
-    <th class="r">Best</th><th class="r">Climbed</th><th class="r">Projected</th><th class="r">Gens</th><th class="r">Leads</th><th>Why it ended</th></tr></thead><tbody>`
-    + shown.map(p => {
-      const [cls, word] = PK_CHIP[p.status] || ['pending', p.status];
-      return `<tr><td class="mono">${p.slot ? `<i class="keyline" style="background:var(--s${p.slot})"></i>` : '<i class="keyline"></i>'}${esc(p.id)}${p.search ? ` <span class="muted">#${p.search}</span>` : ''}</td>
-        <td><span class="state ${cls}">${word}</span></td>
-        <td class="r num">min ${p.t_found.toFixed(1)} · ${p.found.toFixed(3)}${p.d_leader != null ? ` · d ${Number(p.d_leader).toFixed(2)}` : ''}</td>
-        <td class="r num">${p.best.toFixed(4)}</td><td class="r num">${sgn(p.best - p.found)}</td><td class="r num">${p.proj.toFixed(3)}</td>
-        <td class="r num">${p.gens}</td><td class="r num">${p.led}</td><td class="why">${esc(p.why || '')}</td></tr>`;
-    }).join('') + `</tbody></table></div>`
-    + (rows.length > shown.length ? `<div class="caption">${rows.length - shown.length} more peak(s) in this round, the lower ones; d = distance from the leader when founded.</div>`
-      : '<div class="caption">d = distance from the leader when founded (normalized on the round\'s bounds).</div>');
-
-  const cap = `<div class="caption">Each mountain is a proposed peak: its summit is the best score it reached. Peaks sit by how alike their settings are (the miner's own config distance, on one axis; distinct peaks are kept apart), the ink one is the champion we posted. Coloured: the peaks that led the round, then the highest that were climbed.</div>`;
-  el.innerHTML = head + tiles + legend + chart + cap + table + recent;
-
-  // hover: the nearest summit's story
-  const svg = $('pkc'), hit = $('pkhit'), tip = $('tip');
-  if (hit) {
-    hit.onpointermove = e => {
-      const b = svg.getBoundingClientRect(), sx = (e.clientX - b.left) / b.width * W;
-      let best = null;
-      nodes.forEach(n => { if (best === null || Math.abs(n.cx - sx) < Math.abs(best.cx - sx)) best = n; });
-      if (!best || Math.abs(best.cx - sx) > 3 * sig + 6) { tip.style.opacity = 0; return; }
-      tip.replaceChildren();
-      const add = (val, label) => {
-        const r = document.createElement('div'); r.className = 'row';
-        const v = document.createElement('b'); v.textContent = val; r.appendChild(v);
-        const l = document.createElement('span'); l.textContent = label; r.appendChild(l);
-        tip.appendChild(r);
-      };
-      if (best.champ) {
-        add(champ.score.toFixed(4), `champion ${champ.hash}`);
-      } else {
-        const p = best.p, [, word] = PK_CHIP[p.status] || ['', p.status];
-        add(p.best.toFixed(4), `${p.id} · ${word}`);
-        add(sgn(p.best - p.found, 4), `climbed from ${p.found.toFixed(4)} (founded min ${p.t_found.toFixed(1)})`);
-        add(String(p.gens), `generation(s) · ${p.led} lead(s)`);
-        if (p.proj > p.best + 1e-4) add(p.proj.toFixed(4), 'where its climb points');
-        if (p.why) add('', p.why);
-      }
-      tip.style.left = (e.clientX + 14) + 'px'; tip.style.top = (e.clientY - 20) + 'px'; tip.style.opacity = 1;
-    };
-    hit.onpointerleave = () => { tip.style.opacity = 0; };
-  }
+  const labels = placed.map(q => `<text class="lbl" x="${q.cx.toFixed(1)}" y="${q.ly.toFixed(1)}" text-anchor="middle">${esc(q.t)}</text>`).join('');
+  box.innerHTML = `<svg class="pkc" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="The highest peaks as mountains; the summit is the best score each reached">
+    ${g}${shapes}${marks}${labels}<rect id="prhit" x="${L}" y="${T - 16}" width="${pw}" height="${ph + 16}" fill="transparent"></rect></svg>`;
+  const svg = box.querySelector('svg');
+  $('prhit').onpointermove = e => {
+    const b = svg.getBoundingClientRect(), sx = (e.clientX - b.left) / b.width * W;
+    const n = nodes.reduce((a, q) => !a || Math.abs(q.cx - sx) < Math.abs(a.cx - sx) ? q : a, null);
+    if (!n || Math.abs(n.cx - sx) > 3 * sig + 6) { $('tip').style.opacity = 0; return; }
+    if (n.champ) return tipRows(e, [[champ.score.toFixed(4), `the champion we posted (${champ.hash})`, 'var(--ink)']]);
+    const p = n.p, [, word] = PK_CHIP[p.status] || ['', p.status];
+    tipRows(e, [[p.best.toFixed(4), `${p.id} · ${word}`, p.slot ? `var(--s${p.slot})` : 'var(--faint)'],
+      [sgn(p.best - p.found, 4), `climbed from ${p.found.toFixed(4)}, founded at minute ${p.t_found.toFixed(1)}`],
+      [String(p.gens), `generation(s) · ${p.led} lead(s)`]].concat(p.why ? [['', p.why]] : []));
+  };
+  $('prhit').onpointerleave = () => { $('tip').style.opacity = 0; };
 }
 
-function results(r) {
-  const s = r.summary || {}, rs = r.rounds || [];
-  const W = 640, H = 150, L = 52, R = 8, T = 10, B = 22;          // plot area: x L..W-R, y T..H-B
-  const pw = W - L - R, ph = H - T - B, n = Math.max(rs.length, 1), bw = pw / n;
+function results(r) {                                     // the margin over the best other miner, round by round
+  const s = r.summary || {}, rs = r.rounds || [], last = s.last;
+  const who = x => x && x.rank_who && x.rank_who !== 'apollo' ? ` (${x.rank_who[0].toUpperCase()}${x.rank_who.slice(1)})` : '';
+  const nTrial = rs.filter(x => x.trial).length;
+  $('results').innerHTML = `<h2>Results <span class="count" title="Our published score minus the best other miner's, one bar per completed round, oldest left. Above zero we beat every other miner.">vs the best other miner · ${s.n || 0} rounds</span></h2>
+    <div class="rs-k">
+      <div><div class="v num"><span class="w">${s.wins ?? 0}</span><span class="sep">·</span>${s.ties ?? 0}<span class="sep">·</span><span class="l">${s.losses ?? 0}</span></div><div class="k">won · tied · lost</div></div>
+      <div><div class="v num">${sgn(s.mean)}</div><div class="k">mean</div></div>
+      <div><div class="v num ${last && last.margin > 0 ? 'w' : ''}">${last ? sgn(last.margin) : '—'}</div><div class="k" title="${last ? 'round ' + hm(Date.parse(last.round) / 1000) : ''}">last round · #${last?.rank ?? '—'}/${last?.n ?? '—'}${esc(who(last))}</div></div>
+    </div><div class="plot" id="rsplot"></div>`;
+  const box = $('rsplot'), W = Math.round(box.clientWidth) || 360, H = Math.round(box.clientHeight) || 160;
+  if (!rs.length) { box.innerHTML = '<div class="empty">No completed round yet.</div>'; return; }
+  const L = 44, R = 48, T = 14, B = 16, pw = W - L - R, ph = H - T - B;
   const ms = rs.map(x => x.margin);
   let lo = Math.min(0, ...ms), hi = Math.max(0, ...ms);
-  if (hi - lo < 0.02) { lo -= 0.01; hi += 0.01; }
-  const span = hi - lo, y = v => T + (hi - v) / span * ph, y0 = y(0);
-  const fmt = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(3);
-  const bar = (x, w, v) => {                                       // flat at the zero line, rounded at the data end
-    const yv = y(v), r = Math.min(3, w / 2, Math.abs(yv - y0));
-    if (Math.abs(yv - y0) < 1.5) return `M${x},${y0 - 0.75}h${w}v1.5h${-w}z`;
-    return v < 0
-      ? `M${x},${y0}h${w}v${yv - y0 - r}q0,${r} ${-r},${r}h${-(w - 2 * r)}q${-r},0 ${-r},${-r}z`
-      : `M${x},${y0}h${w}v${-(y0 - yv - r)}q0,${-r} ${-r},${-r}h${-(w - 2 * r)}q${-r},0 ${-r},${r}z`;
-  };
-  const bars = rs.map((x, i) => {
-    const col = x.outcome === 'win' ? 'var(--good)' : x.outcome === 'tie' ? 'var(--muted)' : 'var(--bad)';
-    const bx = L + i * bw + bw * 0.2, w = bw * 0.6;
-    const tip = `round ${hm(Date.parse(x.round) / 1000)} · margin ${fmt(x.margin)} · rank ${x.rank ?? '—'} of ${x.n ?? '—'}${x.trial ? ' · trial' : ''}`;
-    return `<path d="${bar(bx, w, x.margin)}" fill="${col}" opacity="${x.trial ? 1 : 0.78}"></path>`
-      + `<rect x="${(L + i * bw).toFixed(1)}" y="${T}" width="${bw.toFixed(1)}" height="${ph}" fill="transparent" data-tip="${esc(tip)}"></rect>`
-      + (x.trial ? `<circle cx="${(L + i * bw + bw / 2).toFixed(1)}" cy="${H - B + 9}" r="2.6" fill="var(--accent)"></circle>` : '');
-  }).join('');
+  const span = Math.max(hi - lo, 0.02);
+  lo -= span * 0.06; hi += Math.max(span * 0.1, 0.004);                       // a little air above zero for the wins
+  const Y = v => T + (hi - v) / (hi - lo) * ph, y0 = Y(0);
+  const fmt = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(Math.abs(v) < 0.1 && v !== 0 ? 3 : 2);
+  const yt = niceTicks(lo, hi, 3);
+  const ticks = yt.ticks.filter(v => Math.abs(Y(v) - y0) > 11 || Math.abs(v) < 1e-12);
+  if (!ticks.some(v => Math.abs(v) < 1e-12)) ticks.push(0);
+  let g = ticks.map(v => `<line class="grid" x1="${L}" x2="${L + pw}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}"></line>`
+    + `<text class="tick" x="${L - 6}" y="${(Y(v) + 4).toFixed(1)}" text-anchor="end">${Math.abs(v) < 1e-12 ? '0' : (v > 0 ? '+' : '−') + Math.abs(v).toFixed(yt.dec)}</text>`).join('');
+  const n = rs.length, cw = pw / n, bw = Math.min(18, cw * 0.64);
+  // the trial's rounds: a quiet band behind their bars, named once
+  const ti = rs.map((x, i) => x.trial ? i : -1).filter(i => i >= 0);
+  if (ti.length) {
+    const a = L + ti[0] * cw, b = L + (ti[ti.length - 1] + 1) * cw;
+    g += `<rect x="${a.toFixed(1)}" y="${T - 2}" width="${(b - a).toFixed(1)}" height="${ph + 4}" rx="4" class="trialband"></rect>`
+      + `<text class="tick" x="${((a + b) / 2).toFixed(1)}" y="${T - 4}" text-anchor="middle">trial</text>`;
+  }
   const mean = s.mean;
-  const ticks = [[0, '0'], [lo, fmt(lo)]].concat(hi > 0.005 ? [[hi, fmt(hi)]] : []);
-  const axis = ticks.map(([v, t]) => `<text x="${L - 8}" y="${(y(v) + 4).toFixed(1)}" text-anchor="end" class="tick">${t}</text>`).join('');
-  const meanLine = mean == null ? '' : `<line x1="${L}" x2="${W - R}" y1="${y(mean).toFixed(1)}" y2="${y(mean).toFixed(1)}" class="mean"></line>
-    <text x="${W - R}" y="${(y(mean) - 4).toFixed(1)}" text-anchor="end" class="tick">mean ${fmt(mean)}</text>`;
-  const day = x => new Date(Date.parse(x.round)).toISOString().slice(5, 10);
-  const xl = rs.length ? `<text x="${L}" y="${H - 4}" class="tick">${day(rs[0])} ${hm(Date.parse(rs[0].round) / 1000)}</text>
-    <text x="${W - R}" y="${H - 4}" text-anchor="end" class="tick">${day(rs[rs.length - 1])} ${hm(Date.parse(rs[rs.length - 1].round) / 1000)}</text>` : '';
-  const last = s.last;
-  $('results').innerHTML = `<h2>Results <span class="count">our score minus the best other miner · last ${s.n || 0} rounds</span></h2>
-    <div class="big wtl">
-      <div><div class="v num"><span class="w">${s.wins ?? 0}</span> · ${s.ties ?? 0} · <span class="l">${s.losses ?? 0}</span></div><div class="k">wins · ties · losses</div></div>
-      <div><div class="v num">${sgn(s.mean)}</div><div class="k">mean margin</div></div>
-      <div><div class="v num">${last ? sgn(last.margin) : '—'}</div><div class="k">last · ${last ? hm(Date.parse(last.round) / 1000) : '—'} · rank ${last?.rank ?? '—'} of ${last?.n ?? '—'}</div></div>
-    </div>
-    <svg class="bars" viewBox="0 0 ${W} ${H}" role="img" aria-label="Margin per completed round, the last ${rs.length}: all ${s.losses} below zero means we lost each">
-      ${meanLine}<line x1="${L}" x2="${W - R}" y1="${y0.toFixed(1)}" y2="${y0.toFixed(1)}" class="zero"></line>${axis}${bars}${xl}</svg>
-    <div class="caption">One bar per completed round, oldest left. Above the zero line we beat every other miner; below it, the bar is how far behind the best one we were. A blue dot marks a trial round.</div>`;
-  document.querySelectorAll('svg.bars rect[data-tip]').forEach(b => {
-    b.onmousemove = e => {
-      const t = $('tip');
-      t.textContent = b.dataset.tip;
-      t.style.left = (e.clientX + 12) + 'px';
-      t.style.top = (e.clientY - 30) + 'px';
-      t.style.opacity = 1;
-    };
-    b.onmouseleave = () => { $('tip').style.opacity = 0; };
-  });
+  if (mean != null) g += `<line x1="${L}" x2="${L + pw}" y1="${Y(mean).toFixed(1)}" y2="${Y(mean).toFixed(1)}" class="mean"></line>`
+    + `<text class="tick" x="${L + pw + 6}" y="${(Y(mean) + 4).toFixed(1)}">mean</text>`;
+  g += `<line x1="${L}" x2="${L + pw}" y1="${y0.toFixed(1)}" y2="${y0.toFixed(1)}" class="zero"></line>`;
+  // the bars: from zero to the margin, rounded at their end, never thinner than 2 px (a narrow win still shows)
+  const bars = rs.map((x, i) => {
+    const cx = L + (i + .5) * cw, v = x.margin, yv = Y(v), h = Math.max(2, Math.abs(yv - y0)), r = Math.min(3, bw / 2, h / 2);
+    const col = x.outcome === 'win' ? 'var(--good)' : x.outcome === 'tie' ? 'var(--muted)' : 'var(--bad)';
+    const x0 = cx - bw / 2, d = v >= 0
+      ? `M${x0.toFixed(1)},${y0.toFixed(1)}v${(-(h - r)).toFixed(1)}q0,${-r} ${r},${-r}h${(bw - 2 * r).toFixed(1)}q${r},0 ${r},${r}v${(h - r).toFixed(1)}z`
+      : `M${x0.toFixed(1)},${y0.toFixed(1)}v${(h - r).toFixed(1)}q0,${r} ${r},${r}h${(bw - 2 * r).toFixed(1)}q${r},0 ${r},${-r}v${(-(h - r)).toFixed(1)}z`;
+    return `<path d="${d}" fill="${col}" class="rbar" data-i="${i}"></path>`;
+  }).join('');
+  const day = x => new Date(Date.parse(x.round)).toISOString().slice(5, 10) + ' ' + hm(Date.parse(x.round) / 1000);
+  const xl = `<text class="tick" x="${L}" y="${H - 3}">${day(rs[0])}</text><text class="tick" x="${L + pw}" y="${H - 3}" text-anchor="end">${day(rs[n - 1])}</text>`;
+  box.innerHTML = `<svg class="pkc rsc" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Margin per completed round: ${s.wins ?? 0} won, ${s.losses ?? 0} lost of the last ${n}">
+    ${g}${bars}${xl}<rect id="rshit" x="${L}" y="${T}" width="${pw}" height="${ph}" fill="transparent"></rect></svg>`;
+  const svg = box.querySelector('svg'), paths = svg.querySelectorAll('.rbar');
+  $('rshit').onpointermove = e => {
+    const b = svg.getBoundingClientRect(), i = Math.max(0, Math.min(n - 1, Math.floor(((e.clientX - b.left) / b.width * W - L) / cw)));
+    paths.forEach((p, k) => p.classList.toggle('dim', k !== i));
+    const x = rs[i], word = x.outcome === 'win' ? 'won' : x.outcome === 'tie' ? 'tied' : 'lost';
+    tipRows(e, [[fmt(x.margin), `round ${day(x)} · ${word}${x.trial ? ' · trial round' : ''}`],
+      [`#${x.rank ?? '—'}`, `of ${x.n ?? '—'} miners${who(x)}`]]);
+  };
+  $('rshit').onpointerleave = () => { paths.forEach(p => p.classList.remove('dim')); $('tip').style.opacity = 0; };
 }
 
 function pipeline(st) {
@@ -525,13 +720,83 @@ function pipeline(st) {
     d.addEventListener('toggle', () => d.open ? open.add(d.dataset.id) : open.delete(d.dataset.id)));
 }
 
+// ---- now: the search solver and the agents at work, animated -----------------------------------------------------
+const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const LIVE = {sv: null, ag: null, agSig: null, svBuilt: false};
+const fmtInt = v => Math.round(v).toLocaleString('en-US');
+const mmss = s => { s = Math.max(0, Math.round(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+const SV_STATE = {searching: ['good', 'Searching'], starting: ['working', 'Starting'], done: ['pending', 'Round searched'],
+  idle: ['waiting', 'Idle'], quiet: ['blocked', 'No heartbeat'], waiting: ['pending', 'Waiting for a round']};
+
+function live(lv) {
+  LIVE.sv = (lv || {}).solver || {}; LIVE.ag = (lv || {}).agents || {};
+  agentsCard();
+}
+
+function agentsCard() {
+  const el = $('agents'), ag = LIVE.ag, ss = ag.sessions || [], js = ag.c_jobs || [], tk = ag.tick || {};
+  const sig = JSON.stringify([ss.map(s => [s.pid, s.step]), js.map(j => [j.cycle, j.what]), tk.next]);
+  if (sig === LIVE.agSig) return;                      // the same work: the ticker keeps its times running
+  LIVE.agSig = sig;
+  const n = ss.length + js.length;
+  const rows = ss.map(s => `<div class="ag"><span class="spin" aria-hidden="true"></span><div><div><b>${esc(s.who)}</b>${s.cycle ? ` <span class="mono muted">${esc(s.cycle)}</span>` : ''} · <span data-since="${(Date.now() / 1000 - (s.age_s || 0)).toFixed(0)}"></span></div>
+      <div class="muted step">${esc(s.step || 'starting')}</div></div></div>`)
+    .concat(js.map(j => `<div class="ag"><span class="cdot" aria-hidden="true">C</span><div><div><b>${esc(j.what)}</b> <span class="mono muted">${esc(j.cycle)}</span> · <span data-since="${j.since || ''}"${j.expect_min ? ` data-of="${j.expect_min}"` : ''}></span></div>
+      <div class="prog"><i data-since="${j.since || ''}" data-expect="${(j.expect_min || 30) * 60}"></i></div></div></div>`));
+  el.innerHTML = `<h2>Agents at work <span class="count">${n ? `${n} working` : 'none right now'}</span></h2>
+    <div class="ags">${rows.join('') || '<div class="empty">No agent session or C job is running.</div>'}</div>
+    <div class="ag tick"><svg class="ring" viewBox="0 0 22 22" aria-hidden="true"><circle cx="11" cy="11" r="8" class="rt"></circle><circle cx="11" cy="11" r="8" class="rf" id="tickRing"></circle></svg>
+      <div><div><b>The policy loop's tick</b> · <span id="tickIn"></span></div><div class="muted step">every 5 minutes it captures, approves, arms, builds and starts the next step</div></div></div>`;
+  tickTimes();
+}
+
+function tickTimes() {                                  // once a second: the results counter, elapsed minutes, progress, the countdown
+  const now = Date.now() / 1000, sv = LIVE.sv || {}, sup = sv.sup || {};
+  if (sv.state === 'searching' && sup.results != null && $('svRes'))
+    $('svRes').textContent = fmtInt(sup.results + (REDUCED ? 0 : sup.rate * Math.max(0, Math.min(90, now - sup.ts))));
+  document.querySelectorAll('[data-since]').forEach(e => {
+    const t0 = parseFloat(e.dataset.since);
+    if (!t0) { if (e.tagName !== 'I') e.textContent = ''; return; }
+    if (e.tagName === 'I') { e.style.width = Math.min(100, 100 * (now - t0) / parseFloat(e.dataset.expect || 1800)).toFixed(1) + '%'; return; }
+    const m = (now - t0) / 60;
+    e.textContent = (m < 1 ? `${Math.round(m * 60)} s` : `${Math.floor(m)} min`) + (e.dataset.of ? ` of ${e.dataset.of}` : '');
+  });
+  const tk = (LIVE.ag || {}).tick || {};
+  if (tk.next && $('tickIn')) {
+    let left = tk.next - now;
+    while (left < 0) left += 300;                     // the timer fires every 5 minutes
+    $('tickIn').textContent = `next in ${mmss(left)}`;
+    const r = $('tickRing'), c = 2 * Math.PI * 8;
+    r.style.strokeDasharray = c.toFixed(2);
+    r.style.strokeDashoffset = (c * left / 300).toFixed(2);
+  }
+}
+
+let LAST = null, resizeT = null, PAGE = null, ZOOM = 1;
+const DESIGN_W = 1280, DESIGN_H = 800;                  // below this the whole page is scaled to fit the window
+function fit() {
+  const w = window.innerWidth, h = window.innerHeight, scr = document.querySelector('.screen');
+  ZOOM = w < 700 ? 1 : Math.min(1, w / DESIGN_W, h / DESIGN_H);   // a phone-width window stacks and scrolls instead
+  document.body.style.zoom = ZOOM < 0.999 ? String(ZOOM) : '';
+  scr.style.height = w < 700 ? '' : (h / ZOOM) + 'px';  // exactly the window's height, in the zoomed page's pixels
+}
+fit();
+window.addEventListener('resize', () => {
+  fit();
+  clearTimeout(resizeT);
+  resizeT = setTimeout(() => { if (LAST) { search(LAST); results(LAST.results); } }, 120);
+});
+document.addEventListener('fullscreenchange', () => setTimeout(() => window.dispatchEvent(new Event('resize')), 60));
 async function refresh() {
   try {
     const r = await fetch('/api/state', {cache: 'no-store'});
     const st = await r.json();
     if (st.error) throw new Error(st.error);
+    if (PAGE === null) PAGE = st.page;
+    else if (st.page && st.page !== PAGE) { location.reload(); return; }   // the dashboard was updated: load it
     $('banner').style.display = 'none';
-    header(st.health); alerts(st.alerts); trial(st.trial); peaks(st.peaks); pipeline(st); results(st.results);
+    LAST = st;
+    header(st.health); alerts(st.alerts); live(st.live); trial(st.trial); search(st); pipeline(st); results(st.results);
   } catch (e) {
     $('banner').textContent = 'The dashboard cannot read the agent: ' + e.message;
     $('banner').style.display = 'block';
@@ -539,6 +804,7 @@ async function refresh() {
 }
 refresh();
 setInterval(refresh, 5000);
+setInterval(tickTimes, 1000);
 </script>
 </body>
 </html>
