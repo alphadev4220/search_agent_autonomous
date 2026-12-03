@@ -415,13 +415,13 @@ def results(trial_since=None):
                    'best': (pub.get('best_competitor') or {}).get('score'),
                    'trial': bool(trial_since) and t >= float(trial_since)})
     rs.sort(key=lambda r: r['t'])
-    last12 = rs[-12:]
-    m = [r['margin'] for r in last12]
-    summ = {'n': len(last12), 'wins': sum(r['outcome'] == 'win' for r in last12),
-            'ties': sum(r['outcome'] == 'tie' for r in last12), 'losses': sum(r['outcome'] == 'loss' for r in last12),
+    shown = rs[-24:]                                  # the bars and the numbers over the SAME completed rounds
+    m = [r['margin'] for r in shown]
+    summ = {'n': len(shown), 'wins': sum(r['outcome'] == 'win' for r in shown),
+            'ties': sum(r['outcome'] == 'tie' for r in shown), 'losses': sum(r['outcome'] == 'loss' for r in shown),
             'mean': (sum(m) / len(m)) if m else None, 'last': rs[-1] if rs else None,
-            'best_rank': min((r['rank'] for r in last12 if r.get('rank')), default=None)}
-    return {'rounds': rs[-24:], 'summary': summ}
+            'best_rank': min((r['rank'] for r in shown if r.get('rank')), default=None)}
+    return {'rounds': shown, 'summary': summ}
 
 
 def _act_text(e):

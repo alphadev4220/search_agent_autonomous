@@ -98,8 +98,10 @@ button.theme:focus-visible, summary:focus-visible { outline: 2px solid var(--acc
 .big .k { font-size: 12px; color: var(--faint); }
 .wtl .w { color: var(--good); }
 .wtl .l { color: var(--bad); }
-svg.bars { width: 100%; height: 110px; display: block; margin-top: 12px; overflow: visible; }
-svg.bars .zero { stroke: var(--line); stroke-width: 1; }
+svg.bars { width: 100%; height: auto; display: block; margin-top: 14px; overflow: visible; }
+svg.bars .zero { stroke: var(--muted); stroke-width: 1.2; opacity: .7; }
+svg.bars .mean { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 4; opacity: .55; }
+svg.bars .tick { fill: var(--faint); font: 11px var(--sans); font-variant-numeric: tabular-nums; }
 .tip { position: fixed; pointer-events: none; background: var(--ink); color: var(--bg); font-size: 12px; padding: 5px 8px;
   border-radius: 6px; white-space: nowrap; opacity: 0; transition: opacity .1s; z-index: 5; }
 .caption { font-size: 12px; color: var(--faint); margin-top: 6px; }
@@ -248,27 +250,47 @@ function trial(t) {
 
 function results(r) {
   const s = r.summary || {}, rs = r.rounds || [];
-  const W = 600, H = 110, pad = 4, n = Math.max(rs.length, 1), bw = W / n;
-  const mx = Math.max(0.05, ...rs.map(x => Math.abs(x.margin)));
-  const y0 = H / 2, sc = (H / 2 - pad) / mx;
+  const W = 640, H = 150, L = 52, R = 8, T = 10, B = 22;          // plot area: x L..W-R, y T..H-B
+  const pw = W - L - R, ph = H - T - B, n = Math.max(rs.length, 1), bw = pw / n;
+  const ms = rs.map(x => x.margin);
+  let lo = Math.min(0, ...ms), hi = Math.max(0, ...ms);
+  if (hi - lo < 0.02) { lo -= 0.01; hi += 0.01; }
+  const span = hi - lo, y = v => T + (hi - v) / span * ph, y0 = y(0);
+  const fmt = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(3);
+  const bar = (x, w, v) => {                                       // flat at the zero line, rounded at the data end
+    const yv = y(v), r = Math.min(3, w / 2, Math.abs(yv - y0));
+    if (Math.abs(yv - y0) < 1.5) return `M${x},${y0 - 0.75}h${w}v1.5h${-w}z`;
+    return v < 0
+      ? `M${x},${y0}h${w}v${yv - y0 - r}q0,${r} ${-r},${r}h${-(w - 2 * r)}q${-r},0 ${-r},${-r}z`
+      : `M${x},${y0}h${w}v${-(y0 - yv - r)}q0,${-r} ${-r},${-r}h${-(w - 2 * r)}q${-r},0 ${-r},${r}z`;
+  };
   const bars = rs.map((x, i) => {
-    const h = Math.max(1.5, Math.abs(x.margin) * sc), y = x.margin >= 0 ? y0 - h : y0;
     const col = x.outcome === 'win' ? 'var(--good)' : x.outcome === 'tie' ? 'var(--muted)' : 'var(--bad)';
-    const tip = `round ${hm(Date.parse(x.round) / 1000)} · margin ${sgn(x.margin)} · rank ${x.rank ?? '—'} of ${x.n ?? '—'}${x.trial ? ' · trial' : ''}`;
-    return `<rect x="${(i * bw + bw * 0.18).toFixed(1)}" y="${y.toFixed(1)}" width="${(bw * 0.64).toFixed(1)}" height="${h.toFixed(1)}" rx="2" fill="${col}" opacity="${x.trial ? 1 : 0.75}" data-tip="${esc(tip)}"></rect>`
-      + (x.trial ? `<circle cx="${(i * bw + bw / 2).toFixed(1)}" cy="${H - 1}" r="2.5" fill="var(--accent)"></circle>` : '');
+    const bx = L + i * bw + bw * 0.2, w = bw * 0.6;
+    const tip = `round ${hm(Date.parse(x.round) / 1000)} · margin ${fmt(x.margin)} · rank ${x.rank ?? '—'} of ${x.n ?? '—'}${x.trial ? ' · trial' : ''}`;
+    return `<path d="${bar(bx, w, x.margin)}" fill="${col}" opacity="${x.trial ? 1 : 0.78}"></path>`
+      + `<rect x="${(L + i * bw).toFixed(1)}" y="${T}" width="${bw.toFixed(1)}" height="${ph}" fill="transparent" data-tip="${esc(tip)}"></rect>`
+      + (x.trial ? `<circle cx="${(L + i * bw + bw / 2).toFixed(1)}" cy="${H - B + 9}" r="2.6" fill="var(--accent)"></circle>` : '');
   }).join('');
+  const mean = s.mean;
+  const ticks = [[0, '0'], [lo, fmt(lo)]].concat(hi > 0.005 ? [[hi, fmt(hi)]] : []);
+  const axis = ticks.map(([v, t]) => `<text x="${L - 8}" y="${(y(v) + 4).toFixed(1)}" text-anchor="end" class="tick">${t}</text>`).join('');
+  const meanLine = mean == null ? '' : `<line x1="${L}" x2="${W - R}" y1="${y(mean).toFixed(1)}" y2="${y(mean).toFixed(1)}" class="mean"></line>
+    <text x="${W - R}" y="${(y(mean) - 4).toFixed(1)}" text-anchor="end" class="tick">mean ${fmt(mean)}</text>`;
+  const day = x => new Date(Date.parse(x.round)).toISOString().slice(5, 10);
+  const xl = rs.length ? `<text x="${L}" y="${H - 4}" class="tick">${day(rs[0])} ${hm(Date.parse(rs[0].round) / 1000)}</text>
+    <text x="${W - R}" y="${H - 4}" text-anchor="end" class="tick">${day(rs[rs.length - 1])} ${hm(Date.parse(rs[rs.length - 1].round) / 1000)}</text>` : '';
   const last = s.last;
   $('results').innerHTML = `<h2>Results <span class="count">our score minus the best other miner · last ${s.n || 0} rounds</span></h2>
     <div class="big wtl">
       <div><div class="v num"><span class="w">${s.wins ?? 0}</span> · ${s.ties ?? 0} · <span class="l">${s.losses ?? 0}</span></div><div class="k">wins · ties · losses</div></div>
       <div><div class="v num">${sgn(s.mean)}</div><div class="k">mean margin</div></div>
-      <div><div class="v num">${last ? sgn(last.margin) : '—'}</div><div class="k">last · ${last ? hm(Date.parse(last.round) / 1000) : '—'} · rank ${last?.rank ?? '—'}</div></div>
+      <div><div class="v num">${last ? sgn(last.margin) : '—'}</div><div class="k">last · ${last ? hm(Date.parse(last.round) / 1000) : '—'} · rank ${last?.rank ?? '—'} of ${last?.n ?? '—'}</div></div>
     </div>
-    <svg class="bars" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Margin per revealed round, the last ${rs.length}">
-      <line class="zero" x1="0" x2="${W}" y1="${y0}" y2="${y0}"></line>${bars}</svg>
-    <div class="caption">One bar per revealed round, oldest left; above the line = we beat every other miner. A dot marks a trial round.</div>`;
-  document.querySelectorAll('svg.bars rect').forEach(b => {
+    <svg class="bars" viewBox="0 0 ${W} ${H}" role="img" aria-label="Margin per completed round, the last ${rs.length}: all ${s.losses} below zero means we lost each">
+      ${meanLine}<line x1="${L}" x2="${W - R}" y1="${y0.toFixed(1)}" y2="${y0.toFixed(1)}" class="zero"></line>${axis}${bars}${xl}</svg>
+    <div class="caption">One bar per completed round, oldest left. Above the zero line we beat every other miner; below it, the bar is how far behind the best one we were. A blue dot marks a trial round.</div>`;
+  document.querySelectorAll('svg.bars rect[data-tip]').forEach(b => {
     b.onmousemove = e => {
       const t = $('tip');
       t.textContent = b.dataset.tip;
