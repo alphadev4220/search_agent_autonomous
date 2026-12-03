@@ -53,6 +53,13 @@ def sha256_of(obj):
     return hashlib.sha256(json.dumps(obj, sort_keys=True, default=str).encode()).hexdigest()
 
 
+def is_final(pub):
+    """A capture's published part is final: scored AND the platform's round status 'completed' (an older capture may
+    say 'scored' while its round was still 'scoring': not final)."""
+    pub = pub or {}
+    return pub.get('state') == 'scored' and pub.get('status') == 'completed'
+
+
 def t_of(round_id):
     return datetime.fromisoformat(str(round_id).replace('Z', '+00:00')).timestamp()
 
@@ -267,7 +274,11 @@ def published(round_id, our_subs, get=None):
                        'region_fp_total': x['metrics'].get('region_fp_total'), 'submission_id': x.get('submission_id')}
     others = [x for x in miners if not who(x)]
     best = others[0] if others else None
-    out = {'state': 'scored', 'status': hit.get('status'), 'revealed': any(x.get('miner_hotkey') for x in miners),
+    # FINAL only when the platform says so: a round in 'scoring' has part of the field scored (2026-12-03: the 03:54
+    # round was frozen with 23 of ~40 miners and without us; 05:06 with 25) -- kept as 'scoring' and captured again
+    final = hit.get('status') == 'completed'
+    out = {'state': 'scored' if final else 'scoring', 'status': hit.get('status'),
+           'revealed': any(x.get('miner_hotkey') for x in miners),
            'n_miners': len(miners), 'ours': ours,
            'best_competitor': ({'score': float(best['metrics']['advanced_score']), 'rank': miners.index(best) + 1}
                                if best else None),
@@ -303,7 +314,7 @@ def capture(round_id, force=False, get=None, story=True):
     path = captures_dir() / f'{rk}.json'
     if path.exists() and not force:
         cap = json.loads(path.read_text())
-        if (cap.get('published') or {}).get('state') == 'scored':
+        if is_final(cap.get('published')):
             return cap, path
     t0 = t_of(round_id)
     subs = results.get('submissions') or {}

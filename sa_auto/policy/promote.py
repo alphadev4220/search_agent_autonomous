@@ -444,9 +444,9 @@ def observe(s, n_trial=None, n_base=None, probe=None, now=None):
             continue
         caps.append(c)
         pub = c.get('published') or {}
-        if pub.get('state') == 'scored' and pub.get('margin') is None and CP.t_of(c['round_id']) >= t0 \
+        if CP.is_final(pub) and pub.get('margin') is None and CP.t_of(c['round_id']) >= t0 \
                 and 'apollo' not in (pub.get('ours') or {}):
-            absent.append(c['round_id'])
+            absent.append(c['round_id'])               # a COMPLETED round without us -- never a partial one
     caps.sort(key=lambda c: CP.t_of(c['round_id']))
     period = [c for c in caps if CP.t_of(c['round_id']) >= t0 and _matches(c, b['env'])]
     after, confounded = [], []
@@ -460,8 +460,7 @@ def observe(s, n_trial=None, n_base=None, probe=None, now=None):
             confounded.append({'round': c['round_id'], 'diff': diff})
         else:
             after.append(c)
-    trial = [c for c in after if (c.get('published') or {}).get('state') == 'scored'
-             and (c.get('published') or {}).get('margin') is not None]
+    trial = [c for c in after if CP.is_final(c.get('published')) and (c.get('published') or {}).get('margin') is not None]
     tr = [{'round': c['round_id'], 'round_key': c['round_key'], 'margin': c['published']['margin'],
            'outcome': c['published'].get('outcome'),
            'rank': ((c['published'].get('ours') or {}).get('apollo') or {}).get('rank')} for c in trial]

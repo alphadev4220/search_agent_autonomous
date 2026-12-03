@@ -406,7 +406,7 @@ def results(trial_since=None):
     for p in CP.captures_dir().glob('round_*.json'):
         c = _json(p, {}) or {}
         pub = c.get('published') or {}
-        if pub.get('state') != 'scored' or pub.get('margin') is None:
+        if not CP.is_final(pub) or pub.get('margin') is None:
             continue
         me = (pub.get('ours') or {}).get('apollo') or {}
         t = CP.t_of(c['round_id'])

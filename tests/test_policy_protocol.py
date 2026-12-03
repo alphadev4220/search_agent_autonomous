@@ -287,7 +287,7 @@ def test_a_proposal_without_a_protocol_is_restated_by_its_proposer_before_the_re
     def capture(r, force=False, get=None, story=True):
         cap = {'round_id': r, 'round_key': 'round_0123456789abcdef', 'sha256': 'x',
                'live': {'policy': {'loaded_commit': 'abc', 'switches': {}, 'version': 'P_1'}},
-               'published': {'state': 'scored', 'margin': -0.01}}
+               'published': {'state': 'scored', 'status': 'completed', 'margin': -0.01}}
         p = CP.captures_dir() / 'round_0123456789abcdef.json'
         CP.write_json_atomic(p, cap)
         return cap, p

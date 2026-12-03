@@ -131,7 +131,7 @@ def baseline(version, n=BASE_N):
         except (OSError, ValueError):
             continue
         pub = c.get('published') or {}
-        if (((c.get('live') or {}).get('policy') or {}).get('version') == version and pub.get('state') == 'scored'
+        if (((c.get('live') or {}).get('policy') or {}).get('version') == version and CP.is_final(pub)
                 and pub.get('margin') is not None):
             caps.append(c)
     caps.sort(key=lambda c: CP.t_of(c['round_id']))

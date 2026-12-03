@@ -85,14 +85,16 @@ def tick(loop, since=DEFAULT_SINCE, max_captures=4, log=print, autonomy=None):
     for p in CP.captures_dir().glob('round_*.json'):
         try:
             c = json.loads(p.read_text())
-            have[c['round_id']] = (c.get('published') or {}).get('state')
+            pub = c.get('published') or {}
+            have[c['round_id']] = 'scored' if CP.is_final(pub) else (pub.get('state') if pub.get('state') != 'scored'
+                                                                      else 'scoring')
         except (OSError, ValueError, KeyError):
             continue
     todo = [r for r in reversed(CP.round_ids(since_ts=CP.t_of(since))) if have.get(r) != 'scored']
     for rid in todo[:max_captures]:
         try:
             cap, _p = CP.capture(rid, force=True)
-            have[rid] = (cap.get('published') or {}).get('state')
+            have[rid] = 'scored' if CP.is_final(cap.get('published')) else (cap.get('published') or {}).get('state')
             out['captured'].append((rid, have[rid]))
         except Exception as e:  # noqa: BLE001 -- one round's capture never stops the loop
             out['captured'].append((rid, f'error {type(e).__name__}: {e}'))

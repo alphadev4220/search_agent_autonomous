@@ -207,7 +207,7 @@ def build(deps):
         caps, waiting = [], []
         for rid in s.get('rounds') or ():
             cap, path = deps.capture(rid)
-            if (cap.get('published') or {}).get('state') != 'scored':
+            if not CP.is_final(cap.get('published')):
                 waiting.append(f'{rid}: {(cap.get("published") or {}).get("state")}')
             caps.append({'round_key': cap.get('round_key'), 'round_id': rid, 'path': str(path), 'sha256': cap.get('sha256')})
         if waiting:

@@ -285,7 +285,7 @@ def _manifest(name, settings):
 
 def _cap(rid, margin, outcome, switches, ours=True):
     rk = 'round_' + rid.replace(':', '').replace('-', '')[:16]
-    pub = {'state': 'scored', 'ours': {'apollo': {'rank': 3}} if ours else {}}
+    pub = {'state': 'scored', 'status': 'completed', 'ours': {'apollo': {'rank': 3}} if ours else {}}
     if ours:
         pub.update(margin=margin, outcome=outcome)
     md = _manifest(rk, dict(switches))
@@ -361,7 +361,8 @@ def test_the_v2_scripts_take_the_deploy_lock_honour_stop_and_the_undo_restores_o
     for h in range(4):
         CP.write_json_atomic(CP.captures_dir() / f'round_b{h}.json', {
             'round_id': f'2026-12-02T{10 + h:02d}:18:00+00:00', 'round_key': f'round_b{h}',
-            'live': {'policy': {'version': 'P_inc'}}, 'published': {'state': 'scored', 'margin': -0.05, 'outcome': 'loss'}})
+            'live': {'policy': {'version': 'P_inc'}}, 'published': {'state': 'scored', 'status': 'completed', 'margin': -0.05,
+                                                    'outcome': 'loss'}})
     s = {'cycle_id': 'PC_aaaa', 'proposal': {'proposal_id': 'PP_0123456789', 'role': 'restart_seeding',
                                              'policy_change': {'type': 'env', 'env': {'MINOS_V2_A': '6', 'MINOS_V2_NEW': '1'}},
                                              'trial_protocol': {'rounds': 4, 'reject_if': [

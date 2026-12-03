@@ -62,7 +62,8 @@ def _cap(rid, margin, outcome, switches, version='P_inc', settings=None):
     CP.write_json_atomic(CP.captures_dir() / f'{rk}.json', {
         'round_id': rid, 'round_key': rk, 'manifest': str(md),
         'live': {'policy': {'switches': switches, 'version': version}},
-        'published': {'state': 'scored', 'margin': margin, 'outcome': outcome, 'ours': {'apollo': {'rank': 3}}}})
+        'published': {'state': 'scored', 'status': 'completed', 'margin': margin, 'outcome': outcome,
+                      'ours': {'apollo': {'rank': 3}}}})
 
 
 def _baseline(margins=(-0.10, -0.06, -0.04, -0.08), other=(0.5, 0.4)):

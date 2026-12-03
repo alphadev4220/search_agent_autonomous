@@ -49,6 +49,15 @@ def test_the_published_join_measures_us_against_the_best_other_miner_and_never_a
     assert tie['outcome'] == 'tie'
 
 
+def test_a_round_still_scoring_is_never_final_and_a_partial_round_without_us_is_no_absence(home):
+    rows = [_row(90.10, '5Other1'), _row(90.05, '5Other2')]                      # we are not scored yet
+    part = CP.published(RID, {}, get=_api(rows, status='scoring'))
+    assert part['state'] == 'scoring' and not CP.is_final(part) and part.get('margin') is None
+    done = CP.published(RID, {}, get=_api(rows + [_row(90.07, APOLLO)], status='completed'))
+    assert done['state'] == 'scored' and CP.is_final(done) and done['margin'] == pytest.approx(-0.03)
+    assert not CP.is_final({'state': 'scored', 'status': 'scoring'})          # an older frozen partial capture
+
+
 def test_before_the_identity_reveal_our_rows_are_found_by_submission_id():
     rows = [_row(88.0, None, 'sub-ours'), _row(88.5, None, 'sub-them'), _row(88.7, None, 'sub-miracle')]
     out = CP.published(RID, {'sub-ours': 'apollo', 'sub-miracle': 'miracle'}, get=_api(rows))
@@ -97,7 +106,8 @@ class Rig:
         rk = 'round_' + str(abs(hash(rid)))[:16].ljust(16, '0')
         cap = {'round_id': rid, 'round_key': rk, 'region': 'chr1:1-2', 'sha256': 'x' + rk,
                'live': {'policy': {'loaded_commit': 'abc', 'switches': {'MINOS_V2_SEEDGEN_DEV': '1'}, 'version': 'P_1'}},
-               'published': {'state': 'scored' if self.scored.get(rid) else 'pending', 'margin': -0.01},
+               'published': {'state': 'scored' if self.scored.get(rid) else 'pending', 'margin': -0.01,
+                             'status': 'completed' if self.scored.get(rid) else 'open'},
                'search': {'curve': [[5, 80.0]]}}
         path = CP.captures_dir() / f'{rk}.json'
         CP.write_json_atomic(path, cap)
