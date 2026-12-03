@@ -334,6 +334,8 @@ def describe(cid, vals, ints, ctx):
             bst, att = b.get('stage'), b.get('attempt') or 1
             if bst == 'testing':
                 return stage, f'Full test suite on C (≈30 min) · attempt {att}', 'working'
+            if bst == 'queued':
+                return stage, 'Committed; the test suites wait for C (the governor\'s reservation)', 'waiting'
             if bst == 'failed':
                 return stage, 'The build failed', 'blocked'
             rec = _json(C.HANDOFFS / cid / 'build_session.json', {}) or {}
@@ -442,6 +444,8 @@ def _act_text(e):
         return f'Build of {cy} committed ({str(e.get("commit"))[:7]}): full suite running on C', 'info'
     if a == 'build-registered':
         return f'Build of {cy} passed {e.get("tests")} tests: C smoke run next', 'good'
+    if a == 'build-revise':
+        return f'Build of {cy} revised: {_short(e.get("why"), 120)}', 'info'
     if a == 'build-failed':
         return f'Build of {cy} failed: {_short(e.get("why"), 140)}', 'bad'
     if a in ('error', 'build-error'):
@@ -522,8 +526,11 @@ def alerts(h, trial, pipe, acts):
     for c in pipe:
         if c['tone'] in ('blocked', 'attention'):
             out.append({'level': 'warning', 'text': f'{c["id"]}: {c["text"]}'})
+    open_ids = {c['id'] for c in pipe}
     for a in acts:
-        if a['tone'] == 'bad' and (time.time() - (a.get('ts') or 0)) < 6 * 3600 and 'rollback' not in a['text'].lower():
+        stale = any(f' {cid} ' in f' {a["text"]} ' for cid in open_ids) and a['text'].startswith('Build of')
+        if a['tone'] == 'bad' and (time.time() - (a.get('ts') or 0)) < 6 * 3600 and not stale \
+                and 'rollback' not in a['text'].lower():
             out.append({'level': 'warning', 'text': a['text']})
     return out[:6]
 
@@ -537,6 +544,10 @@ def view():
         if not vals.get('_error') and AU.live_trial(vals):
             trial = trial_view(cid, vals, now)
             break
+    if trial and not (au.get('acts') or {}).get('arm') and trial.get('stage') in ('arming', 'armed', 'approved'):
+        trial.update(stage='held', tone='waiting', text='Held: loading is switched off (Boris 2026-12-03, until the trial '
+                                                        'protocol is in place). Nothing loads while it is off.')
+        trial['steps'] = dict(trial['steps'], Armed='todo')
     ctx = {'now': now, 'replays': _replays(), 'builds': _builds(), 'autonomy_on': au.get('enabled'),
            'trial_cycle': trial and trial['cycle']}
     pipe = pipeline(cyc, ctx)
