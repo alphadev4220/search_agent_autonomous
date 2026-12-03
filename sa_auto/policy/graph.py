@@ -262,7 +262,9 @@ def build(deps):
                 focus = json.loads(open(s['captures'][-1]['path']).read())
             except (OSError, ValueError):
                 focus = None
+        from .mapper import records as _peak_records
         packet = {'task': 'propose', 'cycle': s['cycle_id'], 'goal': GOAL, 'diagnosis': s['diagnosis'],
+                  'peak_records': _peak_records(60),
                   'captures': briefs, 'live_policy': ((focus or {}).get('live') or {}).get('policy'),
                   'c_limits': deps.limits, 'closed_ideas': ledger(), 'roles': list(ROLES),
                   'replayable_rounds': [c['round_key'] for c in (s.get('captures') or ())]}

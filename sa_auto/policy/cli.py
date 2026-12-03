@@ -29,6 +29,8 @@ from . import graph as G
 
 #: the replay tree on C (trees/<commit>): the code both arms run; a candidate's settings must have consumers in it
 REPLAY_TREE = '/mnt/work/minos_worktree/policy_replay/trees/f548de6'
+#: the PEAK-PORTFOLIO tree on C (trees/<commit>, feat/peaks): C's peak mapping runs its solver in MAP mode
+MAP_TREE = '/mnt/work/minos_worktree/policy_replay/trees/094e81a'
 #: the loop's first round: rounds before it are never cycles of their own (they stay readable as captures)
 DEFAULT_SINCE = '2026-12-02T00:00:00+00:00'
 CYCLE_ROUNDS = 6
@@ -226,8 +228,17 @@ def main(argv=None):
         from .build import Builder
         from .cbudget import CBudget
         builder = Builder(loop.deps.sessions, budget=CBudget(loop.deps.sessions.gov))
-        tick(loop, since=args.since, max_captures=args.captures,
-             autonomy=lambda lp, reg: AU.run(lp, reg, builder=builder))
+        from .mapper import PeakMapper
+
+        def _auto(lp, reg):
+            out = AU.run(lp, reg, builder=builder)
+            if AU.settings().get('map'):
+                try:                                    # C's peak mapping when C is free (the governor decides)
+                    out['map'] = PeakMapper(MAP_TREE, 18, CBudget(loop.deps.sessions.gov)).tick()
+                except Exception as e:  # noqa: BLE001 -- mapping never stops the loop
+                    out['map'] = {'state': 'error', 'why': f'{type(e).__name__}: {e}'}
+            return out
+        tick(loop, since=args.since, max_captures=args.captures, autonomy=_auto)
     elif args.cmd == 'status':
         for cid in sorted(registry()):
             vals, nxt, ints = loop.state(cid)

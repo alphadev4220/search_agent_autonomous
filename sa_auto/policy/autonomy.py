@@ -31,7 +31,7 @@ GRANT = 'Boris 2026-12-03: "To be honest, I want the langgraph agent do everythi
 MAX_LOAD_TRIES = 6
 MAX_UNDO_NOW_TRIES = 3
 MAX_LOADS_PER_DAY = 3
-ACTS = ('approve', 'arm', 'undo', 'build')
+ACTS = ('approve', 'arm', 'undo', 'build', 'map')     # map: C's peak mapping (mapper.py, Boris 2026-12-03)
 
 
 def settings_path():

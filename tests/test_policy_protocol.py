@@ -347,3 +347,36 @@ def test_a_screen_waits_for_its_rounds_published_key_and_a_smoke_run_does_not(ho
     smoke = dict(plan, exp_id='XPOL_k', kind='smoke', smoke={'wall_min': 15})
     harvested['v'] = False
     assert RP.PolicyReplay('/c/trees/abc', lanes=18, wall_min=35)(smoke)['state'] == 'running'
+
+
+# ---- C's peak mapping ------------------------------------------------------------------------------------------------
+def test_peak_mapping_maps_the_newest_completed_round_once_and_records_every_peak(home):
+    from sa_auto.policy import mapper as MP
+    for h, rid in enumerate(('2026-12-03T00:18:00+00:00', '2026-12-03T01:30:00+00:00')):
+        CP.write_json_atomic(CP.captures_dir() / f'round_{h:016d}.json', {
+            'round_id': rid, 'round_key': f'round_{h:016d}', 'published': {'state': 'scored', 'status': 'completed'}})
+    calls = []
+
+    class FakeReplay:
+        def __init__(self, tree, lanes, wall_min, budget, log):
+            pass
+
+        def __call__(self, plan):
+            calls.append(plan)
+            return {'state': 'running'} if len(calls) == 1 else {'state': 'done', 'result': {'rounds': [{}]}}
+    ev = [{'event': 'founded', 'peak': 1, 't_min': 3.0, 'score': 80.0, 'd_leader': 0.5, 'leader': 80.5, 'cfg': {'a': 1}},
+          {'event': 'gen', 'peak': 1, 'gain': 0.1, 'best': 80.1},
+          {'event': 'founded', 'peak': 2, 't_min': 4.0, 'score': 79.0, 'd_leader': 0.9, 'leader': 80.5, 'cfg': {'a': 2}},
+          {'event': 'gen', 'peak': 2, 'gain': 0.6, 'best': 79.6}, {'event': 'gen', 'peak': 2, 'gain': 0.9, 'best': 80.5},
+          {'event': 'led', 'peak': 2}]
+    m = MP.PeakMapper('/c/trees/x', 18, budget=None, replay_cls=FakeReplay, fetch_events=lambda arm, rk: ev)
+    r1 = m.tick()
+    assert r1['state'] == 'running' and r1['round_key'] == 'round_0000000000000001'          # the newest first
+    assert calls[0]['candidate']['env_change']['MINOS_V2_SUPPLY_PEAKS_MAP'] == '1'
+    r2 = m.tick()
+    assert r2 == {'state': 'mapped', 'round_key': 'round_0000000000000001', 'peaks': 2}
+    recs = MP.records()
+    top = next(r for r in recs if r['is_top'])
+    assert top['peak'] == 2 and top['gains'] == [0.6, 0.9] and top['led'] == 1 and 'cfg' not in top
+    m.tick()
+    assert calls[-1]['rounds'] == ['round_0000000000000000']                                 # then the next one
