@@ -205,7 +205,12 @@ def run(loop, reg, probe=None, popen=None, now=None, builder=None):
         if vals.get('closed'):
             continue
         try:
-            if ints:
+            # a registered build follows the live tree (Build.refresh): its rebase step takes the cycle's turn
+            r = builder.refresh(loop, cid, vals) if (builder is not None and st['build']
+                                                     and hasattr(builder, 'refresh')) else None
+            if r:
+                pass
+            elif ints:
                 r = _approve(loop, cid, vals, holders, st, now)
             elif vals.get('promotion'):
                 if rnd is None:

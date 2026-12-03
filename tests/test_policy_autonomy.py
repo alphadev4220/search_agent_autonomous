@@ -543,3 +543,70 @@ def test_a_failing_build_gets_one_fix_session_then_closes_the_cycle(home, tmp_pa
     b(lp, 'PC_r', lp.state('PC_r')[0])
     assert lp.calls[-1][0] == 'fail' and lp.calls[-1][2].startswith('BUILD:')
     assert json.loads((BD.builds_dir() / 'PC_r.json').read_text())['stage'] == 'failed'
+
+
+# ---- REBASE: a registered build follows the live tree (Boris 2026-12-03 "yes") --------------------------------------
+
+def _registered_build(tmp_path, monkeypatch, cid):
+    live = _repo(tmp_path, monkeypatch)
+    sess, c = FakeSessions(), FakeC()
+    b = BD.Builder(sess, cside=c)
+    lp = FakeLoop({cid: _code_vals(cid)})
+    b(lp, cid, lp.state(cid)[0])
+    _edit(sess.requests[-1]['worktree'])
+    sess.answers[cid] = dict(ANS)
+    b(lp, cid, lp.state(cid)[0])
+    c.junits = {'base': _xml([('tests.test_old', 'test_old', True)]),
+                'PC': _xml([('tests.test_old', 'test_old', True), ('tests.test_policy_carry', 'test_carry', False)])}
+    b(lp, cid, lp.state(cid)[0])
+    bs = json.loads((BD.builds_dir() / f'{cid}.json').read_text())
+    assert bs['stage'] == 'registered'
+    vals = dict(lp.state(cid)[0], wait='', c_plan={'candidate': {'code': 'carry', 'built_commit': bs['commit'][:7]}})
+    lp.states[cid] = (vals, [], [])
+    return live, sess, c, b, lp, bs
+
+
+def _live_commit(live, path, text):
+    (live / path).write_text(text)
+    for args in (['add', '-A'], ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'live moved']):
+        subprocess.run(['git', '-C', str(live)] + args, check=True, capture_output=True)
+    return subprocess.run(['git', '-C', str(live), 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()
+
+
+def test_a_registered_build_is_rebased_onto_a_live_tree_that_moved_and_registered_again(home, tmp_path, monkeypatch):
+    live, sess, c, b, lp, bs = _registered_build(tmp_path, monkeypatch, 'PC_s')
+    old = bs['commit']
+    assert b.refresh(lp, 'PC_s', lp.state('PC_s')[0]) is None            # the live tree has not moved
+    head = _live_commit(live, 'scripts/solver_v2/peaks.py', 'K = 6\n')    # another change lands on the live tree
+    r = b.refresh(lp, 'PC_s', lp.state('PC_s')[0])
+    bs = json.loads((BD.builds_dir() / 'PC_s.json').read_text())
+    assert r['act'] == 'build-test' and bs['stage'] == 'testing' and bs['base'] == head and bs['commit'] != old
+    assert subprocess.run(['git', '-C', str(live), 'merge-base', '--is-ancestor', head, bs['commit']]).returncode == 0
+    assert 'MINOS_V2_SUPPLY_RESTART_CARRY_K' in subprocess.run(
+        ['git', '-C', str(live), 'show', f'{bs["commit"]}:scripts/solver_v2/restart.py'], capture_output=True,
+        text=True).stdout                                                  # the same change, on the new tree
+    assert set(bs['suites']) == {'built', 'base'} and (bs['suites']['built'], bs['commit']) in c.started
+    c.junits['PC'] = c.junits['PC']
+    r = b.refresh(lp, 'PC_s', lp.state('PC_s')[0])
+    bs = json.loads((BD.builds_dir() / 'PC_s.json').read_text())
+    built = [x for x in lp.calls if x[0] == 'built']
+    assert r['act'] == 'build-registered' and built[-1][2] == bs['commit'][:7] and built[-1][4] == ANS['switches']
+    assert bs['stage'] == 'registered' and 'rebasing' not in bs and bs['rebases'][0]['from'] == old
+    assert 'rebased from' in bs['history'][-1]['event']
+    assert BD.Builder(sess, cside=c).refresh(lp, 'PC_s', dict(lp.state('PC_s')[0], promotion={'bundle_id': 'PB'})) is None
+
+
+def test_a_rebase_that_conflicts_goes_back_to_the_builder_session(home, tmp_path, monkeypatch):
+    live, sess, c, b, lp, bs = _registered_build(tmp_path, monkeypatch, 'PC_t')
+    head = _live_commit(live, 'scripts/solver_v2/restart.py', 'DEFAULTS = {"x": 1}\n')   # the same lines, changed
+    n = len(sess.requests)
+    r = b.refresh(lp, 'PC_t', lp.state('PC_t')[0])
+    bs2 = json.loads((BD.builds_dir() / 'PC_t.json').read_text())
+    pk = sess.requests[-1]
+    assert r['act'] == 'build-session' and len(sess.requests) == n + 1 and pk['revision'].startswith('REBASE:')
+    assert bs['commit'] in pk['revision'] and bs2['stage'] == 'session' and bs2['base'] == head
+    assert bs2['rebasing']['how'] == 'session'
+    wt_head = subprocess.run(['git', '-C', pk['worktree'], 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout
+    assert wt_head.strip() == head                                          # the builder starts from the live tree
+    assert subprocess.run(['git', '-C', pk['worktree'], 'status', '--porcelain'], capture_output=True,
+                          text=True).stdout == ''                           # no rebase left half-done

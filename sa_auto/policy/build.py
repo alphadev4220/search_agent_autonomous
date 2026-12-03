@@ -409,7 +409,12 @@ class Builder:
         marker = bs['answer'].get('marker')
         loop.built(cid, short, tree, dict(bs['answer']['switches']), marker=marker)
         bs.update(stage='registered', tree=tree, suite={'total': total, 'fails': len(fails), 'new': 0})
-        bs['history'].append({'at': self.clock(), 'event': f'registered {short} ({total} tests, no new failure)'})
+        rb = bs.pop('rebasing', None)
+        if rb:
+            bs.setdefault('rebases', []).append(dict(rb, to=bs['commit'], done=self.clock()))
+        bs['history'].append({'at': self.clock(), 'event': f'registered {short} ({total} tests, no new failure)'
+                              + (f' -- rebased from {str(rb.get("from"))[:10]} onto the live {str(rb.get("onto"))[:10]}'
+                                 if rb else '')})
         self._save(cid, bs)
         from .autonomy import journal
         return journal({'act': 'build-registered', 'cycle': cid, 'commit': bs['commit'], 'tree': tree,
@@ -417,6 +422,72 @@ class Builder:
 
     def _registered(self, loop, cid, vals, bs):
         return None
+
+    # ---- REBASE: a registered build follows the live tree (Boris 2026-12-03 "yes") --------------------------------
+    def refresh(self, loop, cid, vals):
+        """A registered build whose commit is no longer a fast-forward of the live tree (the live tree moved: another
+        trial's code, a fix) is rebased onto the live HEAD and tested again on C -- its suite and, when unknown, the
+        live base's -- then registered again with the new commit, so the loader's fast-forward holds when the cycle is
+        promoted. A rebase that conflicts goes back to the builder session, the old commit as the reference. A cycle
+        that is closed or promoted (its bundle written) is never touched. -> an act, or None."""
+        if vals.get('closed') or vals.get('promotion'):
+            return None
+        cand = (vals.get('c_plan') or {}).get('candidate') or {}
+        if not cand.get('code') or not cand.get('built_commit'):
+            return None
+        bs = self._load(cid)
+        if not bs:
+            return None
+        try:
+            if bs.get('rebasing'):                    # a rebase in progress: its stages, as a build's
+                if bs.get('stage') in ('registered', 'failed'):
+                    return None
+                return getattr(self, '_' + bs['stage'])(loop, cid, vals, bs)
+            if bs.get('stage') != 'registered' or not bs.get('commit') or not bs.get('worktree'):
+                return None
+            rc, live, err = _git('rev-parse', 'HEAD')
+            if rc != 0:
+                raise RuntimeError(f'live HEAD: {err[:200]}')
+            if _git('merge-base', '--is-ancestor', live, bs['commit'])[0] == 0:
+                return None                           # a fast-forward of the live tree: nothing to do
+            return self._rebase(loop, cid, vals, bs, live)
+        except Exception as e:  # noqa: BLE001 -- a transient error (ssh, git) is retried on the next tick
+            bs.setdefault('errors', []).append({'at': self.clock(), 'stage': 'rebase',
+                                                'why': f'{type(e).__name__}: {str(e)[:300]}'})
+            self._save(cid, bs)
+            return {'act': 'build-error', 'cycle': cid, 'stage': 'rebase', 'why': f'{type(e).__name__}: {e}'}
+
+    def _rebase(self, loop, cid, vals, bs, live):
+        from .autonomy import journal
+        wt, old, old_base = bs['worktree'], bs['commit'], bs['base']
+        _git('reset', '-q', '--hard', 'HEAD', cwd=wt)
+        _git('clean', '-fdq', cwd=wt)
+        rc, _o, err = _git(*GIT_ID, 'rebase', '-q', '--onto', live, old_base, cwd=wt)
+        bs['rebasing'] = {'from': old, 'from_base': old_base, 'onto': live, 'at': self.clock()}
+        bs['base'] = live
+        if rc != 0:                                   # it conflicts: the builder re-applies the change on the live tree
+            _git('rebase', '--abort', cwd=wt)
+            _git('reset', '-q', '--hard', live, cwd=wt)
+            bs['rebasing']['how'] = 'session'
+            bs.update(attempt=1, errors=[])
+            bs['history'].append({'at': self.clock(), 'event': f'rebase of {old[:10]} onto the live {live[:10]} '
+                                                               f'conflicts: the builder re-applies it'})
+            self._save(cid, bs)
+            return self._ask(loop, cid, vals, bs, failure=None, revision=(
+                f'REBASE: the live tree moved to {live}, and your change {old} (see `git show {old}`) does not apply to '
+                f'it cleanly ({err.strip()[:300]}). Re-apply the SAME change on this tree -- the same settings, '
+                f'marker and tests -- adapting it only where the live code changed.'))
+        _rc, new, _e = _git('rev-parse', 'HEAD', cwd=wt)
+        bs['rebasing']['how'] = 'rebase'
+        bs.update(stage='queued', commit=new, errors=[])
+        bs['suites'] = {'built': f'XPOLT_{cid}_{new[:8]}'}
+        if self.known(live) is None:
+            bs['suites']['base'] = f'XPOLT_base_{live[:12]}'
+        bs['history'].append({'at': self.clock(), 'event': f'rebased {old[:10]} onto the live {live[:10]} -> '
+                                                           f'{new[:10]}; tested again on C'})
+        self._save(cid, bs)
+        journal({'act': 'build-rebase', 'cycle': cid, 'from': old, 'onto': live, 'commit': new})
+        return self._queued(loop, cid, vals, bs)
 
     def _failed(self, loop, cid, vals, bs):
         return None
