@@ -199,3 +199,13 @@ def test_a_setting_read_under_a_built_name_has_a_consumer(monkeypatch):
     assert RP.has_consumer('c', 'MINOS_V2_SUPPLY_RESTART_STALL_MIN')
     assert not RP.has_consumer('c', 'MINOS_V2_SUPPLY_RESTART_NOPE_MIN')
     assert not RP.has_consumer('c', 'MINOS_V2_OTHER_STALL_MIN')
+
+
+
+def test_a_marker_with_placeholders_matches_the_line_the_code_wrote():
+    import re
+    m = '[v2-restart] search #{n} starts at round minute {m} ({left} min left): search #{n-1} stalled'
+    line = '22:03:07Z   [v2-restart] search #1 starts at round minute 3.7 (10.9 min left): search #0 stalled -- its best'
+    assert re.search(RP.marker_regex(m), line)
+    assert not re.search(RP.marker_regex(m), '[v2-restart] SEARCH RESTART ON: once the current search')
+    assert re.search(RP.marker_regex('plain text (x)'), 'a plain text (x) b')

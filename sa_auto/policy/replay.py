@@ -309,20 +309,29 @@ def fetch(name):
     return json.loads(out)
 
 
+def marker_regex(marker):
+    """A marker as the proposer writes it -- often the code's f-string with {placeholders} -- as a regex: the literal
+    text escaped, every {...} any run of characters."""
+    import re
+    parts = re.split(r'\{[^{}]*\}', str(marker))
+    return '.+?'.join(re.escape(p) for p in parts)
+
+
 def log_checks(name, marker=None):
     """An arm's log: its error lines (tracebacks, source faults, sources that did not start) and whether the marker
-    (a line the mechanism writes when it fires) appears; fired None when no marker was named."""
+    (a line the mechanism writes when it fires; {placeholders} match anything) appears; fired None when none named."""
+    import re
     rc, out, _ = _ssh(f"grep -aE 'Traceback|\\] [a-z_0-9]+ fault \\(|not started \\(|FAILED' {RC}/runs/{name}/log.txt "
                       "| head -20")
     errors = [x.strip()[:300] for x in out.splitlines() if x.strip()]
-    fired = None
+    fired, hits = None, []
     if marker:
-        rc2, out2, _ = _ssh(f'grep -acF {shlex.quote(marker)} {RC}/runs/{name}/log.txt')
-        try:
-            fired = int(out2.strip() or 0) > 0
-        except ValueError:
-            fired = False
-    return {'errors': errors, 'fired': fired}
+        lit = re.split(r'\{[^{}]*\}', str(marker))[0][:60] or str(marker)[:60]
+        rc2, out2, _ = _ssh(f'grep -aF {shlex.quote(lit)} {RC}/runs/{name}/log.txt | head -50')
+        rx = re.compile(marker_regex(marker))
+        hits = [x.strip()[:300] for x in out2.splitlines() if rx.search(x)]
+        fired = bool(hits)
+    return {'errors': errors, 'fired': fired, 'fired_lines': hits[:5]}
 
 
 def stop(name):
@@ -413,8 +422,11 @@ class PolicyReplay:
     def result(self, plan, st):
         if st.get('kind') == 'smoke':
             a = st['arms'][0]
-            r, ck = a.get('result') or {}, a.get('checks') or {}
+            r = a.get('result') or {}
+            ck = log_checks(a['name'], (st.get('smoke') or {}).get('marker'))     # fresh: the rule may have changed
+            a['checks'] = ck
             return {'kind': 'smoke', 'round': a['round_id'], 'ok': not ck.get('errors'), 'fired': ck.get('fired'),
+                    'fired_lines': ck.get('fired_lines'),
                     'marker': (st.get('smoke') or {}).get('marker'), 'errors': ck.get('errors'),
                     'evaluations': r.get('evaluations'), 'pick': r.get('pick'), 'minute5': r.get('minute5'),
                     'lanes': st['lanes'], 'wall_min': st['wall_min'], 'tree': st['tree'],
