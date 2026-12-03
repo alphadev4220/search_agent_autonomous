@@ -6,10 +6,14 @@ agent?"; 2026-12-03 "only display what is essential and make it more smart and c
 Serves dashboard.html at / and ONE essential view as JSON at /api/state, every state already put into words here:
   health    is the agent running (the timer, the last tick, its errors), autonomy on / off / STOP
   alerts    only what needs a look: a stopped or failing agent, a blocked step, a rollback, a failed build
-  trial     THE live trial: armed / live / observed n of 6 / rolling back, trial against baseline
+  trial     THE live trial: armed / live / where its rounds stand (the next one, running, waiting for scores) /
+            observed n of N / rolling back; its baseline and its frozen rejection conditions as they read now
+  peaks     the live round's peak portfolio: peaks proposed, how each climbs, which led, the champion and whether it
+            came from a peak -- or why there is none; the earlier rounds' peak results
   pipeline  every open cycle in one line: its stage (Diagnose, Propose, Test, Review, Trial) and what happens now
   results   our published margin against the best competing miner, the last rounds and their summary
-  actions   what the agent did, in words;  closed  the last ideas closed and how
+(Boris 2026-12-03 "remove other unnecessary sections": no agent card -- cost, sessions, acts --, no action log, no
+closed ideas; a bad act of the last hours still reaches the alerts.)
 Read-only: it never changes anything. Listens on 127.0.0.1 only (an SSH tunnel or the editor's port forwarding).
 """
 import argparse
@@ -30,8 +34,8 @@ from . import capture as CP
 from . import graph as G
 
 HTML = Path(__file__).with_name('dashboard.html')
-SESSION_LIMIT = 30
-N_TRIAL = 6
+N_TRIAL = 6                      # only when neither the frozen record nor the bundle says
+ROUND_S = 72 * 60                # rounds every 72 minutes
 STAGES = ('Diagnose', 'Propose', 'Test', 'Review', 'Trial')
 STAGE_OF = {'capture': 0, 'diagnose': 0, 'propose': 1, 'run_c': 2, 'review': 3, 'approve': 3, 'promote': 4,
             'observe': 4, 'close': 4}
@@ -79,6 +83,11 @@ def _hm(x):
         return time.strftime('%H:%MZ', time.gmtime(x))
     m = re.search(r'T(\d\d:\d\d)', str(x or ''))
     return (m.group(1) + 'Z') if m else str(x or '')
+
+
+def _round_t(rid):
+    """'2026-12-03T08:42' (or a longer round id) -> the round's start, epoch seconds."""
+    return datetime.strptime(str(rid)[:16], '%Y-%m-%dT%H:%M').replace(tzinfo=timezone.utc).timestamp()
 
 
 def _mins(ts, now):
@@ -136,45 +145,7 @@ def _cycles():
     return out
 
 
-# ---- sessions, C runs, builds ----------------------------------------------------------------------------------------
-_SESS = {}
-
-
-def _session_cost(log):
-    try:
-        size = os.path.getsize(log)
-    except OSError:
-        return None
-    hit = _SESS.get(log)
-    if hit and hit[0] == size:
-        return hit[1]
-    cost = None
-    try:
-        with open(log, 'rb') as f:
-            f.seek(max(0, size - 60000))
-            for ln in f.read().decode(errors='replace').splitlines():
-                if '"type":"result"' in ln.replace(' ', ''):
-                    try:
-                        cost = json.loads(ln).get('total_cost_usd')
-                    except ValueError:
-                        pass
-    except OSError:
-        pass
-    _SESS[log] = (size, cost)
-    return cost
-
-
-def budget(now):
-    n, usd = 0, 0.0
-    for rec_path in C.HANDOFFS.glob('PC_*/**/*_session.json'):
-        rec = _json(rec_path, {}) or {}
-        if (rec.get('started') or 0) < now - 86400:
-            continue
-        n += 1
-        usd += float(_session_cost(rec.get('log') or '') or 0.0)
-    return {'sessions_24h': n, 'limit': SESSION_LIMIT, 'cost_24h': round(usd, 2)}
-
-
+# ---- C runs, builds -------------------------------------------------------------------------------------------------
 def _replays():
     out = {}
     for p in (G.policy_dir() / 'replays').glob('*.json'):
@@ -189,6 +160,40 @@ def _builds():
         b = _json(p, {}) or {}
         out[b.get('cycle')] = b
     return out
+
+
+def c_holds():
+    """What holds C in the governor now (read-only: the store's database opened mode=ro; cached 20 s):
+    [{'exp_id', 'since', 'hours'}]."""
+    def q():
+        import sqlite3
+        try:
+            db = sqlite3.connect(f'file:{C.DB_PATH}?mode=ro', uri=True, timeout=5.0)
+            try:
+                rows = db.execute("SELECT exp_id, amounts, created FROM reservations WHERE state='HELD' AND pool='C'"
+                                  ).fetchall()
+            finally:
+                db.close()
+        except sqlite3.Error:
+            return []
+        out = []
+        for exp_id, amounts, created in rows:
+            try:
+                hours = float((json.loads(amounts or '{}') or {}).get('hours') or 0.0)
+            except (ValueError, TypeError):
+                hours = 0.0
+            out.append({'exp_id': exp_id, 'since': created, 'hours': hours})
+        return out
+    return CACHE.get('c_holds', 20, q)
+
+
+def _holds_text(holds, now):
+    if not holds:
+        return ''
+    h = holds[0]
+    over = h['since'] and h['hours'] and now - float(h['since']) > h['hours'] * 3600
+    return (f'{h["exp_id"]} holds C since {_hm(h["since"])} ({h["hours"]:.2f} h'
+            + (', past its hours' if over else '') + ')' + (f' +{len(holds) - 1} more' if len(holds) > 1 else ''))
 
 
 # ---- health ------------------------------------------------------------------------------------------------------------
@@ -250,15 +255,119 @@ def health(now, au):
 
 
 # ---- the live trial ----------------------------------------------------------------------------------------------------
+def _name_of(p):
+    """A change's short name: a code change's upper-case title ('THE PEAK PORTFOLIO (...' -> 'Peak portfolio'), else its
+    settings' common stem ('SUPPLY_RESTART_* settings')."""
+    ch = (p or {}).get('policy_change') or {}
+    m = re.match(r'\s*([A-Z0-9][A-Z0-9 /&+-]{2,}?)\s*(?=[:(.,]|$)', str(ch.get('code') or ''))
+    if m:
+        t = re.sub(r'^THE ', '', m.group(1).strip())
+        return t[:1] + t[1:].lower()
+    keys = [_strip(k) for k in (ch.get('env') or {})]
+    if keys:
+        stem = os.path.commonprefix(keys).rstrip('_')
+        return f'{stem}_* settings' if len(keys) > 1 and stem else keys[0]
+    return 'Policy change'
+
+
+def _switches(p, plan=None):
+    env = ((p or {}).get('policy_change') or {}).get('env') or ((plan or {}).get('candidate') or {}).get('env_change') or {}
+    return [f'{_strip(k)}={v}' for k, v in env.items()]
+
+
+def trial_rounds(loaded, scored, n_trial, now):
+    """The trial's N round slots and a one-line headline, from the judge's scored rows and the miner log. A trial round
+    is one that STARTED after the restart (the judge's rule, promote.observe); the round the load landed in is not one."""
+    t0 = float(loaded.get('restart_ts') or loaded.get('ts'))
+    lv = live_log()
+    last = {}
+    for r in lv['rounds']:                            # a re-joined round is logged twice: its LAST entry counts
+        last[r['round']] = r
+    by = {str(r['round'])[:16]: r for r in scored}
+    ids = sorted(set(by) | {k for k in last if _round_t(k) >= t0})[:n_trial]
+    cur = lv['round']
+    slots, running = [], None
+    for k in ids:
+        r, lg = by.get(k), last.get(k) or {}
+        if r:
+            slots.append({'round': k, 'state': {'win': 'won', 'tie': 'tie'}.get(r.get('outcome'), 'lost'),
+                          'margin': r.get('margin'), 'rank': r.get('rank')})
+        elif lg.get('ended'):
+            slots.append({'round': k, 'state': 'scoring'})
+        elif lv['sits_out'] and cur and cur['round'] == k:
+            slots.append({'round': k, 'state': 'sat out'})
+        else:
+            running = len(slots) + 1
+            slots.append({'round': k, 'state': 'running', 'minute': max(0.0, (now - _round_t(k)) / 60.0)})
+    base = (_round_t(ids[-1]) if ids else (_round_t(cur['round']) if cur else now)) + ROUND_S
+    while len(slots) < n_trial:                       # the rounds still to come, at the 72-minute cadence
+        t = base + ROUND_S * (len(slots) - len(ids))
+        slots.append({'round': time.strftime('%Y-%m-%dT%H:%M', time.gmtime(t)), 'state': 'next' if len(slots) == len(ids)
+                      else 'todo', 'starts': t})
+    n_scored = sum(1 for s in slots if s['state'] in ('won', 'lost', 'tie'))
+    waiting = sum(1 for s in slots if s['state'] == 'scoring')
+    nxt = next((s for s in slots if s['state'] == 'next'), None)
+    if running:
+        head = f'Round {running} of {n_trial} running · minute {slots[running - 1]["minute"]:.0f}'
+    elif n_scored == n_trial:
+        head = f'All {n_trial} rounds scored · the verdict is due'
+    elif waiting and not nxt:
+        head = f'{n_scored} of {n_trial} scored · waiting for the platform\'s scores'
+    elif nxt:
+        mins = (nxt['starts'] - now) / 60.0
+        head = f'Round {len(ids) + 1} of {n_trial} starts at {_hm(nxt["starts"])}' + (f' · in {mins:.0f} min' if mins > 0 else '')
+    else:
+        head = f'{n_scored} of {n_trial} scored'
+    if n_scored and not running and nxt:
+        head = f'{n_scored} of {n_trial} scored · ' + head[0].lower() + head[1:]
+    note = None
+    tgt = loaded.get('target_round')
+    if not ids and tgt and _round_t(tgt) < t0:
+        note = f'{_hm(tgt)} does not count: the trial was loaded at its minute {(t0 - _round_t(tgt)) / 60.0:.1f}'
+    return slots, head, note
+
+
+def _goals(d, ev, obs, n_trial):
+    """What the trial must do to be kept -- its frozen rejection conditions turned around, each with its reading now:
+    state pass | fail | open (and, open, whether it leans ahead or behind)."""
+    rec = _json(d / 'protocol.json', {}) or {}
+    params = {c.get('id'): c.get('params') or {} for c in rec.get('reject_if') or []}
+    base = ((rec.get('baseline') or {}).get('mean_margin'))
+    tm = (obs.get('trial_stats') or {}).get('mean_margin')
+    out = []
+    for c in ev.get('conditions') or []:
+        k, holds, det = c.get('kind'), c.get('holds'), str(c.get('detail') or '')
+        g = {'id': c.get('id'), 'state': 'fail' if holds is True else 'pass' if holds is False else 'open',
+             'text': c.get('text'), 'detail': det}
+        if k == 'mean_margin_not_above_baseline' and base is not None:
+            g.update(kind='margin', label='Mean margin', now=tm, need=f'must beat {base:+.3f}, the {n_trial} rounds before'.replace('-', '−'))
+            if g['state'] == 'open' and tm is not None:
+                g['lean'] = 'ahead' if tm > base else 'behind'
+        elif k == 'peaks_lead_rounds_below':
+            m = re.search(r'(\d+) round', det)
+            g.update(kind='count', label='Peak leads', have=int(m.group(1)) if m else 0,
+                     k=int((params.get(c.get('id')) or {}).get('k') or 0),
+                     need=f'a peak must take the round\'s lead in {int((params.get(c.get("id")) or {}).get("k") or 0)} '
+                          f'of the {n_trial} rounds')
+        else:
+            g.update(kind='text', label=f'Rejected if ({c.get("id")})')
+        out.append(g)
+    return out
+
+
+STATUS = {'observing': ('Observing', 'working'), 'armed': ('Armed', 'working'), 'arming': ('Arming', 'waiting'),
+          'approved': ('Approved', 'working'), 'held': ('Held', 'waiting'), 'rolling back': ('Rolling back', 'blocked'),
+          'rolled back': ('Rolled back', 'blocked')}
+
+
 def trial_view(cid, vals, now):
     pr, obs, p = vals.get('promotion') or {}, vals.get('observation') or {}, vals.get('proposal') or {}
     n_trial = int(((obs.get('protocol') or {}).get('rounds')) or pr.get('n_trial') or N_TRIAL)   # the frozen record's
-    out = {'cycle': cid, 'bundle': pr.get('bundle_id'), 'change': _change_text(p, vals.get('c_plan')),
-           'role': p.get('role'), 'approved_by': (vals.get('approval') or {}).get('by'), 'n_trial': n_trial,
-           'done': 0, 'tone': 'working'}
-    steps = {'Approved': 'done', 'Armed': 'todo', 'Live': 'todo', 'Observed': 'todo', 'Verdict': 'todo'}
+    out = {'cycle': cid, 'bundle': pr.get('bundle_id'), 'name': _name_of(p),
+           'switches': _switches(p, vals.get('c_plan')), 'role': p.get('role'), 'n_trial': n_trial, 'done': 0,
+           'tone': 'working', 'slots': [], 'goals': [], 'note': None}
     if not pr:
-        out.update(stage='approved', text='Approved: the bundle is being written', steps=steps)
+        out.update(stage='approved', text='Approved: the bundle is being written')
         return out
     d = Path(pr['dir'])
     loaded = _json(d / 'loaded.json') if (d / 'loaded.json').exists() else None
@@ -267,17 +376,15 @@ def trial_view(cid, vals, now):
     arms = AU.arms(d)
     loads, undos = [a for a in arms if a.get('kind') == 'load'], [a for a in arms if a.get('kind') == 'undo']
     n = len(obs.get('trial') or [])
-    out.update(done=n, trial=obs.get('trial_stats'), baseline=obs.get('baseline_stats'),
-               trial_rounds=obs.get('trial'), baseline_rounds=obs.get('baseline'))
+    ev = (obs.get('protocol') or {}).get('evaluation') or {}
+    out.update(done=n, goals=_goals(d, ev, obs, n_trial), confounded=len(obs.get('confounded') or []))
     if loaded:
-        steps.update(Armed='done', Live='done', Observed='current')
         out['live_since'] = loaded.get('restart_ts') or loaded.get('ts')
+        out['slots'], head, out['note'] = trial_rounds(loaded, obs.get('trial') or [], n_trial, now)
     if undone:
-        steps.update(Observed='done', Verdict='bad')
         out.update(stage='rolled back', tone='bad',
                    text=f'Rolled back: {_short((rb or {}).get("why") or obs.get("why"), 200)}')
     elif rb:
-        steps.update(Verdict='bad')
         last = undos[-1] if undos else None
         how = ''
         if last and AU.alive(last):
@@ -285,25 +392,24 @@ def trial_view(cid, vals, now):
                    + ('at once.' if last.get('now') else 'right after its submission.'))
         out.update(stage='rolling back', tone='bad', text=f'Rolling back: {_short(rb.get("why"), 200)}.{how}')
     elif loaded:
-        out.update(stage='observing', text=f'Live since {_hm(out["live_since"])}: {n} of {n_trial} trial rounds scored'
-                                           f' -- the verdict comes after round {n_trial}.')
+        out.update(stage='observing', text=head)
     else:
         last = loads[-1] if loads else None
         if last and AU.alive(last):
-            steps['Armed'] = 'current'
-            out.update(stage='armed', text=f'Loader armed for round {_hm(last.get("target"))}: it restarts the miner '
-                                           'right after that round\'s submission, then 6 rounds decide.')
+            out.update(stage='armed', text=f'Loads right after round {_hm(last.get("target"))}\'s submission; then '
+                                           f'{n_trial} rounds decide')
         elif last:
             oc = AU.outcome(last)
             why = '; '.join(oc.get('guards') or []) or oc.get('abort') or 'ended'
             out.update(stage='arming', tone='waiting',
                        text=f'The load for round {_hm(last.get("target"))} did not happen ({_short(why, 140)}); '
-                            'it is re-armed for the next round.')
+                            'it is re-armed for the next round')
         else:
-            out.update(stage='arming', text='The loader is armed on the next tick.')
+            out.update(stage='arming', text='The loader is armed on the next tick')
     if obs.get('final'):
-        steps.update(Observed='done', Verdict='good' if obs.get('verdict') == 'KEEP' else 'bad')
-    out['steps'] = steps
+        out['stage'] = 'kept' if obs.get('verdict') == 'KEEP' else out['stage']
+    lab, tone = STATUS.get(out['stage'], ('Kept', 'good') if out['stage'] == 'kept' else (out['stage'].title(), 'working'))
+    out['status'] = {'label': lab, 'tone': tone}
     out['trips'] = [t.get('why') for t in (obs.get('trips') or [])]
     return out
 
@@ -336,7 +442,9 @@ def describe(cid, vals, ints, ctx):
             if bst == 'testing':
                 return stage, f'Full test suite on C (≈30 min) · attempt {att}', 'working'
             if bst == 'queued':
-                return stage, 'Committed; the test suites wait for C (the governor\'s reservation)', 'waiting'
+                held = _holds_text(ctx.get('c_holds') or [], now)
+                return stage, (f'Committed {str(b.get("commit") or "")[:7]}; the test suites wait for C'
+                               + (f': {held}' if held else ' (the governor\'s reservation)')), 'waiting'
             if bst == 'failed':
                 return stage, 'The build failed', 'blocked'
             rec = _json(C.HANDOFFS / cid / 'build_session.json', {}) or {}
@@ -355,7 +463,7 @@ def describe(cid, vals, ints, ctx):
         if 'error' in wait:
             return stage, f'C {what} error, retried: {_short(wait, 120)}', 'blocked'
         if 'waiting' in wait or 'busy' in wait.lower():
-            return stage, f'C {what} queued: C is busy', 'waiting'
+            return stage, f'C {what} queued: ' + (_holds_text(ctx.get('c_holds') or [], now) or 'C is busy'), 'waiting'
         return stage, f'C {what} starting', 'working'
     if step == 'approve' or ints:
         if ctx['autonomy_on']:
@@ -426,66 +534,435 @@ def results(trial_since=None):
 
 
 # ---- the peak portfolio on the live round (Boris's design, 2026-12-03) -------------------------------------------------
-R_PK_ON = re.compile(r'\[v2-peaks\] ON at minute ([\d.]+)')
-R_PK_FOUND = re.compile(r'\[v2-peaks\] P(\d+) founded on (\w+) ([\d.]+) at minute ([\d.]+) \(distance ([\d.]+|None)')
-R_PK_GEN = re.compile(r'\[v2-peaks\] P(\d+) generation (\d+): .* best ([\d.]+) \(([+-][\d.]+)\), projected ([\d.]+)')
-R_PK_RET = re.compile(r'\[v2-peaks\] P(\d+) retired after (\d+) generation\(s\): (.*)')
-R_PK_LEAD = re.compile(r'\[v2-peaks\] P(\d+) LEADS at minute ([\d.]+): ([\d.]+)')
+# Its record is the round's peaks.jsonl (supply/peaks.py: on / founded / gen / retired / led / search_summary / summary,
+# each with its ts) in the trial-store directory <MINOS_V2_SMAC_DIR>/<round key>/; the posts and the final config come
+# from the miner log. A peak child is told to the trial store as an ordinary row, so "the final came from a peak" is
+# read from the peaks' own LEADS records (the hashes that became the round's best).
 R_RESTART = re.compile(r'\[v2-restart\] search #(\d+) (\(THE WAY HOME\) )?starts at round minute ([\d.]+)')
+R_EPOST = re.compile(r'\[early-submit\] #(\d+) (accepted|replaced) at minute ([\d.]+) .*?champion (\w+), local ([\d.]+)')
+R_EEND = re.compile(r'\[early-submit\] round end: the final config \(champion (\w+), local ([\d.]+)\)')
+R_SUBMIT_FINAL = re.compile(r'\[submit\] round (\S+) final: .*\((#\d+ of \d+) accepted, \d+ refused; (\w+)\)')
+R_LOGTS = re.compile(r'(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d [+-]\d\d:\d\d):')
+MINER_START = 'Starting Minos Miner'
+SMAC3_DIR = '/mnt/work/minos/smac3'
+PK_COLORS = 3                    # peaks drawn in colour (the palette's three hues that hold apart for lines)
+PK_ROWS = 10                     # peaks listed in the table
+PK_RECENT = 8                    # earlier rounds with a peak record
 
 
-def peaks_live():
-    """The live round's peaks from the miner log: when the portfolio switched on, every peak with its status, its
-    best, its projection, its generations and its leads (cached 20 s; the log's tail only)."""
+def round_key(rid):
+    """'2026-12-03T08:42' -> 'round_d600f27b0c230325' (the miner's key: sha256 of the round's ISO start)."""
+    import hashlib
+    return 'round_' + hashlib.sha256(f'{str(rid)[:16]}:00+00:00'.encode()).hexdigest()[:16]
+
+
+def live_log():
+    """ONE read of the miner log's tail (cached 20 s): its rounds, the round in progress, that round's lines from its
+    LAST `Round ID` line (a miner that re-joins a round logs it again), the miner's starts inside it, whether the miner
+    sits that round out (it started inside the round and has not solved since), and every round's posts and final."""
     def q():
         from . import livelog as LLG
         try:
-            rnd = LLG.current_round()
-            seg = LLG.segment(rnd['round']) if rnd else []
-        except (OSError, TypeError):
-            return {'round': None}
-        out = {'round': rnd.get('round') if rnd else None, 'on': None, 'peaks': {}, 'leads': 0, 'search': 0,
-               'restarts': []}
+            lines = LLG.tail_lines()
+        except OSError:
+            return {'rounds': [], 'round': None, 'seg': [], 'starts': [], 'sits_out': False, 'subs': {}}
+        rs = LLG.rounds(lines)
+        cur = rs[-1] if rs else None
+        i0, rid, subs = None, None, {}
+        for i, ln in enumerate(lines):
+            if 'Round ID:' in ln:
+                m = LLG.R_ROUND.search(ln)
+                if m:
+                    i0, rid = i, m.group(2)
+                    subs.setdefault(rid, {'posts': [], 'end': None, 'final': None})
+                continue
+            if rid is None or 'submit]' not in ln:
+                continue
+            m = R_EPOST.search(ln)
+            if m:
+                subs[rid]['posts'].append({'n': int(m.group(1)), 'minute': float(m.group(3)), 'hash': m.group(4),
+                                           'score': float(m.group(5))})
+                continue
+            m = R_EEND.search(ln)
+            if m:
+                subs[rid]['end'] = {'hash': m.group(1), 'score': float(m.group(2))}
+                continue
+            m = R_SUBMIT_FINAL.search(ln)
+            if m:
+                subs[rid]['final'] = {'which': m.group(2), 'how': m.group(3)}
+        seg = lines[i0 + 1:] if i0 is not None else []
+        starts, solved = [], False
         for ln in seg:
-            if '[v2-' not in ln:
+            if MINER_START in ln:
+                m = R_LOGTS.match(ln)
+                if m:
+                    starts.append(LLG.ts_of(m.group(1)))
+                solved = False
+            elif '[solve]' in ln or '[early-submit]' in ln:
+                solved = True
+        return {'rounds': rs, 'round': cur, 'seg': seg, 'starts': starts, 'sits_out': bool(starts) and not solved,
+                'subs': subs}
+    return CACHE.get('live_log', 20, q)
+
+
+def _live_env():
+    from . import livelog as LLG
+    return LLG.env_values(['MINOS_V2_SUPPLY_PEAKS', 'MINOS_V2_SMAC_DIR']) or {}
+
+
+_PKF = {}
+
+
+def _pk_events(path, t_from=0.0):
+    """The records of one round's peaks.jsonl (re-read only when the file grew), from t_from on."""
+    try:
+        size = os.path.getsize(path)
+    except OSError:
+        return None
+    hit = _PKF.get(path)
+    if not hit or hit[0] != size:
+        ev = []
+        try:
+            with open(path) as f:
+                for ln in f:
+                    try:
+                        ev.append(json.loads(ln))
+                    except ValueError:
+                        pass                     # a line still being written
+        except OSError:
+            return None
+        hit = _PKF[path] = (size, ev)
+    return [e for e in hit[1] if float(e.get('ts') or 0) >= t_from]
+
+
+def _final_of(sub):
+    """(hash, score, how) of the config in effect for a round: the round end's new post, else the last early post."""
+    if not sub:
+        return None
+    if sub.get('end'):
+        return dict(sub['end'], post=None)
+    if sub.get('posts'):
+        p = sub['posts'][-1]
+        return {'hash': p['hash'], 'score': p['score'], 'post': p['n'], 'minute': p['minute']}
+    return None
+
+
+def peak_round(ev, t_round, now=None):
+    """One round's peak portfolio from its records: every peak with its trajectory in ROUND minutes, the search's best,
+    the counts, and three stable colour slots -- for the peaks that took the round's lead, then the highest ones that
+    were climbed (one generation or more); a peak keeps its slot while it stays among those three."""
+    rm = lambda ts: round((float(ts) - t_round) / 60.0, 2)  # noqa: E731
+    peaks, leader, ons, slot, cfg = {}, [], [], {}, {}
+    summary, closed_searches = None, set()
+
+    def recolor():
+        elig = [p for p in peaks.values() if p['gens'] or p['led']]
+        top = sorted(elig, key=lambda p: (not p['led'], -p['best']))[:PK_COLORS]
+        ids = {p['n'] for p in top}
+        for n in [n for n in slot if n not in ids]:
+            del slot[n]
+        for p in top:
+            if p['n'] not in slot:
+                slot[p['n']] = min(set(range(1, PK_COLORS + 1)) - set(slot.values()))
+
+    for e in ev:
+        k, s, ts = e.get('event'), int(e.get('search') or 0), e.get('ts')
+        n = e.get('peak')
+        if k == 'on':
+            ons.append({'search': s, 'minute': rm(ts)})
+            cfg = e.get('cfg') or cfg
+        elif k == 'founded':
+            peaks[n] = {'n': n, 'id': f'P{n}', 'search': s, 'code': 'probing', 't_found': rm(ts), 'found': e['score'],
+                        'best': e['score'], 'proj': e['score'], 'gens': 0, 'scored': 0, 'led': 0,
+                        'd_leader': e.get('d_leader'), 'why': None, 'hash': e.get('hash'),
+                        'pts': [[rm(ts), e['score']]], 'leads': [], 'lead_hashes': [], 'cfg': e.get('cfg')}
+            if e.get('leader') is not None:
+                leader.append([rm(ts), e['leader'], s])
+            recolor()
+        elif k == 'gen' and n in peaks:
+            p = peaks[n]
+            p['gens'] += 1
+            p['scored'] += int(e.get('back') or 0)
+            p['proj'] = e.get('proj', p['proj'])
+            if e.get('best') is not None and e['best'] > p['best']:
+                p['best'] = e['best']
+            p['pts'].append([rm(ts), p['best']])
+            if p['code'] == 'probing' and p['gens'] >= int(cfg.get('probe_gens') or 2):
+                p['code'] = 'ranked'
+            if e.get('leader') is not None:
+                leader.append([rm(ts), e['leader'], s])
+            recolor()
+        elif k == 'retired' and n in peaks:
+            peaks[n].update(code='retired', why=e.get('why'), t_end=rm(ts))
+        elif k == 'led' and n in peaks:
+            p = peaks[n]
+            p['led'] += 1
+            p['leads'].append([rm(ts), e['score']])
+            p['lead_hashes'].append(e.get('hash'))
+            p['best'] = max(p['best'], e['score'])
+            p['pts'].append([rm(ts), p['best']])
+            leader.append([rm(ts), e['score'], s])
+            recolor()
+        elif k == 'search_summary':
+            closed_searches.add(s)
+        elif k == 'summary':
+            summary = e.get('stats') or {}
+    cur = max([p['search'] for p in peaks.values()] + [o['search'] for o in ons] + [0])
+    lead_now = max((x[1] for x in leader if x[2] == cur), default=None)
+    for p in peaks.values():
+        if p['code'] == 'retired':
+            p['status'] = 'retired'
+        elif p['search'] < cur:
+            p['status'] = 'closed'                   # its search ended: a restart began a new one
+        elif summary is not None or p['search'] in closed_searches:
+            p['status'] = 'open_end'                 # still open when the round ended
+        elif lead_now is not None and p['best'] >= lead_now - 1e-6:
+            p['status'] = 'leading'
+        else:
+            p['status'] = p['code']
+        p['slot'] = slot.get(p['n'])
+    lst = sorted(peaks.values(), key=lambda p: -p['best'])
+    open_ = [p for p in lst if p['status'] in ('probing', 'ranked', 'leading')]
+    counts = {'proposed': len(lst), 'open': len(open_), 'probing': sum(p['status'] == 'probing' for p in lst),
+              'retired': sum(p['status'] == 'retired' for p in lst), 'gens': sum(p['gens'] for p in lst),
+              'scored': sum(p['scored'] for p in lst), 'lead_steps': sum(p['led'] for p in lst),
+              'peaks_led': sum(1 for p in lst if p['led'])}
+    if summary:
+        counts.update(gens=summary.get('gens', counts['gens']), scored=summary.get('results', counts['scored']))
+    steps = []                                        # the search's best at each change (it only rises within a search)
+    for x in leader:
+        v = round(x[1], 4)
+        if steps and steps[-1][2] == x[2] and steps[-1][1] == v:
+            continue
+        steps.append([x[0], v, x[2]])
+    return {'peaks': lst, 'leader': steps, 'on': ons, 'search': cur, 'counts': counts, 'ended': summary is not None,
+            'cfg': {k: cfg.get(k) for k in ('k', 'gen', 'probe_gens', 'd_min', 'band', 'share') if k in cfg}}
+
+
+# ---- the peak landscape: every peak placed by how alike its config is to the others (the miner's own distance) ---------
+LAND_MAX = 120                   # peaks placed on the landscape (the highest ones)
+CFG_SCAN = 256 << 20             # bytes of a round's trials.jsonl scanned (from its end) for the champion's config
+_META, _CFG = {}, {}
+
+
+def _round_meta(store):
+    """The round's bounds and log axes from its trial store's meta.json (re-read when it changes)."""
+    p = Path(store) / 'meta.json'
+    try:
+        mt = os.path.getmtime(p)
+    except OSError:
+        return None
+    hit = _META.get(str(p))
+    if hit and hit[0] == mt:
+        return hit[1]
+    m = _json(p, {}) or {}
+    val = {'bounds': m.get('axis_bounds') or {}, 'log': set(m.get('log_axes') or [])}
+    _META[str(p)] = (mt, val)
+    return val
+
+
+def _cfg_of(store, h):
+    """A config's settings by its hash, from the round's trials.jsonl read backwards (the champion is recent)."""
+    key = (str(store), h)
+    if key in _CFG:
+        return _CFG[key]
+    want, found = f'"config_id": "{h}"'.encode(), None
+    try:
+        with open(Path(store) / 'trials.jsonl', 'rb') as f:
+            f.seek(0, 2)
+            pos, end, carry = f.tell(), f.tell(), b''
+            while pos > 0 and end - pos < CFG_SCAN and found is None:
+                start = max(0, pos - (4 << 20))
+                f.seek(start)
+                buf = f.read(pos - start) + carry
+                i = buf.rfind(want)
+                if i >= 0:
+                    a, b = buf.rfind(b'\n', 0, i) + 1, buf.find(b'\n', i)
+                    try:
+                        found = (json.loads(buf[a:b if b >= 0 else None]).get('params')) or None
+                    except ValueError:
+                        found = None
+                    break
+                nl = buf.find(b'\n')
+                carry = buf[:nl] if nl >= 0 else buf
+                pos = start
+    except OSError:
+        return None
+    _CFG[key] = found
+    return found
+
+
+def _cfg_dist(a, b, meta, cat_w=0.25):
+    """The miner's peak distance (generators/polish.py _norm_dist): every bounded axis scaled to its range (log10 on a
+    log axis), plus cat_w per differing setting -- a setting one side leaves at the engine default counts as equal."""
+    s = 0.0
+    for k, (lo, hi) in (meta['bounds'] or {}).items():
+        try:
+            x, y, lo, hi = float(a.get(k)), float(b.get(k)), float(lo), float(hi)
+        except (TypeError, ValueError):
+            continue
+        if hi <= lo:
+            continue
+        if k in meta['log'] and min(x, y, lo) > 0:
+            x, y, lo, hi = math.log10(x), math.log10(y), math.log10(lo), math.log10(hi)
+        s += ((x - y) / (hi - lo)) ** 2
+    for k in set(a) & set(b):
+        if k in meta['bounds']:
+            continue
+        va, vb = a.get(k), b.get(k)
+        if (isinstance(va, (str, bool)) or isinstance(vb, (str, bool))) and str(va) != str(vb):
+            s += cat_w
+    return math.sqrt(s)
+
+
+def _mds1(d):
+    """Classical MDS to one axis: positions whose gaps keep the distances as well as one line can."""
+    n = len(d)
+    if n < 2:
+        return [0.0] * n
+    sq = [[x * x for x in row] for row in d]
+    rm = [sum(r) / n for r in sq]
+    gm = sum(rm) / n
+    b = [[-0.5 * (sq[i][j] - rm[i] - rm[j] + gm) for j in range(n)] for i in range(n)]
+    v = [math.sin(1.0 + i) for i in range(n)]      # deterministic, not orthogonal to the leading eigenvector
+    for _ in range(200):
+        w = [sum(bi[j] * v[j] for j in range(n)) for bi in b]
+        nrm = math.sqrt(sum(x * x for x in w)) or 1.0
+        w = [x / nrm for x in w]
+        done = max(abs(p - q) for p, q in zip(v, w)) < 1e-8
+        v = w
+        if done:
+            break
+    lam = sum(v[i] * sum(b[i][j] * v[j] for j in range(n)) for i in range(n))
+    return [x * math.sqrt(max(lam, 0.0)) for x in v]
+
+
+_LAND = {}
+
+
+def landscape(store, peaks, champion):
+    """x of every placed peak and of the champion's config (the reference, at 0), from the miner's distance on the
+    round's bounds; cached until a peak is founded or the champion changes."""
+    meta = _round_meta(store)
+    placed = [p for p in sorted(peaks, key=lambda p: -p['best'])[:LAND_MAX] if p.get('cfg')]
+    if not meta or not meta['bounds'] or not placed:
+        return None
+    ccfg = _cfg_of(store, champion['hash']) if champion and champion.get('hash') else None
+    key = (str(store), tuple(p['n'] for p in placed), champion and champion.get('hash'), bool(ccfg))
+    hit = _LAND.get(str(store))
+    if hit and hit[0] == key:
+        return hit[1]
+    cfgs = [p['cfg'] for p in placed] + ([ccfg] if ccfg else [])
+    d = [[_cfg_dist(a, b, meta) if i != j else 0.0 for j, b in enumerate(cfgs)] for i, a in enumerate(cfgs)]
+    xs = _mds1(d)
+    x0 = xs[-1] if ccfg else sum(xs) / len(xs)
+    xs = [x - x0 for x in xs]
+    first = min(range(len(placed)), key=lambda i: placed[i]['n'])
+    if xs[first] < 0:                                 # the first proposed peak sits right of the champion, always
+        xs = [-x for x in xs]
+    out = {'x': {p['n']: round(xs[i], 4) for i, p in enumerate(placed)},
+           'champion': ({'x': 0.0, 'hash': champion['hash'], 'score': champion['score']} if ccfg else None)}
+    _LAND[str(store)] = (key, out)
+    return out
+
+
+def _origin(final, peaks):
+    """The peak whose LEADS record is the final config's hash, else None (the rest of the search found it)."""
+    if not final:
+        return None
+    for p in peaks:
+        if final.get('hash') in p['lead_hashes']:
+            return p['id']
+    return None
+
+
+def _slim(p):
+    keep = ('id', 'search', 'status', 't_found', 'found', 'best', 'proj', 'gens', 'scored', 'led', 'd_leader', 'why', 't_end',
+            'slot', 'x')
+    out = {k: p.get(k) for k in keep}
+    for k in ('found', 'best', 'proj'):
+        out[k] = round(out[k], 4) if out.get(k) is not None else None
+    return out
+
+
+def peaks_view(now=None):
+    """The live round's peaks: proposed, how each climbs, which leads, the champion and where it came from -- or why
+    there are none (the switch is off, the miner sits the round out, the portfolio waits for the opening); and the
+    earlier rounds' peak results."""
+    def q():
+        t = time.time() if now is None else now
+        lv = live_log()
+        env = CACHE.get('live_env', 60, _live_env)
+        sdir = Path(env.get('MINOS_V2_SMAC_DIR') or SMAC3_DIR)
+        rnd = lv['round']
+        out = {'round': rnd.get('round') if rnd else None, 'switch': env.get('MINOS_V2_SUPPLY_PEAKS'),
+               'state': 'none', 'recent': []}
+        if rnd:
+            t_round = _round_t(rnd['round'])
+            # the running process's records only: it began at its last start inside the round, or before the round's
+            # LAST `Round ID` line when it re-joined the round (that line is logged again on a re-entry)
+            t_from = max(lv['starts'][-1] if lv['starts'] else 0.0, float(rnd.get('seen') or 0.0) - 5.0)
+            out['minute'] = round((t - t_round) / 60.0, 1)
+            out['next_round'] = t_round + ROUND_S
+            ev = _pk_events(sdir / round_key(rnd['round']) / 'peaks.jsonl', t_from)
+            seg = lv['seg']
+            restarts = []
+            for ln in seg:
+                if MINER_START in ln:
+                    restarts = []
+                    continue
+                m = R_RESTART.search(ln) if '[v2-restart]' in ln else None
+                if m:
+                    restarts.append({'n': int(m.group(1)), 'home': bool(m.group(2)), 'minute': float(m.group(3))})
+            out['restarts'] = restarts
+            sub = (lv['subs'] or {}).get(rnd['round']) or {}
+            out['posts'] = sub.get('posts') or []
+            if out['switch'] != '1':
+                out['state'] = 'off'
+            elif lv['sits_out']:
+                out['state'] = 'sits_out'
+                out['sits_out'] = {'restarted': lv['starts'][-1], 'next_round': t_round + ROUND_S}
+            elif not ev:
+                out['state'] = 'waiting'
+            if ev:
+                pr = peak_round(ev, t_round, t)
+                fin = _final_of(sub)
+                store = sdir / round_key(rnd['round'])
+                try:
+                    land = landscape(store, pr['peaks'], fin)
+                except Exception:  # noqa: BLE001 -- the landscape costs itself, never the panel
+                    land = None
+                for pk_ in pr['peaks']:
+                    pk_['x'] = (land or {}).get('x', {}).get(pk_['n'])
+                out.update(pr, peaks=[_slim(p) for p in pr['peaks']],
+                           land={'champion': (land or {}).get('champion'), 'd_min': pr['cfg'].get('d_min') or 0.35})
+                out['state'] = 'ended' if (pr['ended'] or rnd.get('submitted')) else 'on'
+                if fin:
+                    out['champion'] = dict(fin, peak=_origin(fin, pr['peaks']), final=bool(sub.get('final')),
+                                           how=(sub.get('final') or {}).get('how'))
+                best_peak = pr['peaks'][0] if pr['peaks'] else None
+                if best_peak:
+                    out['best_peak'] = {'id': best_peak['id'], 'best': best_peak['best']}
+        # earlier rounds with a peak record: what the portfolio did, and whether the final came from a peak
+        live_id = rnd.get('round') if rnd else None
+        done = [r for r in lv['rounds'] if r['ended'] and r['round'] != live_id]
+        seen = set()
+        for r in reversed(done):
+            if r['round'] in seen or len(out['recent']) >= PK_RECENT:
                 continue
-            m = R_RESTART.search(ln)
-            if m:
-                out['search'] = int(m.group(1))
-                out['restarts'].append({'n': int(m.group(1)), 'home': bool(m.group(2)), 'minute': float(m.group(3))})
-                out['peaks'] = {}                        # a new search: its own peaks
+            seen.add(r['round'])
+            ev = _pk_events(sdir / round_key(r['round']) / 'peaks.jsonl')
+            if not ev:
                 continue
-            m = R_PK_ON.search(ln)
-            if m:
-                out['on'] = float(m.group(1))
-                continue
-            m = R_PK_FOUND.search(ln)
-            if m:
-                out['peaks'][m.group(1)] = {'id': f'P{m.group(1)}', 'status': 'probing', 'found': float(m.group(3)),
-                                            'best': float(m.group(3)), 'proj': float(m.group(3)), 'gens': 0, 'led': 0,
-                                            't_found': float(m.group(4)), 'dist': m.group(5)}
-                continue
-            m = R_PK_GEN.search(ln)
-            if m and m.group(1) in out['peaks']:
-                p = out['peaks'][m.group(1)]
-                p.update(gens=int(m.group(2)), best=float(m.group(3)), proj=float(m.group(5)))
-                if p['status'] == 'probing' and p['gens'] >= 2:
-                    p['status'] = 'ranked'
-                continue
-            m = R_PK_RET.search(ln)
-            if m and m.group(1) in out['peaks']:
-                out['peaks'][m.group(1)].update(status='retired', why=m.group(3)[:120])
-                continue
-            m = R_PK_LEAD.search(ln)
-            if m and m.group(1) in out['peaks']:
-                p = out['peaks'][m.group(1)]
-                p['led'] += 1
-                p['best'] = max(p['best'], float(m.group(3)))
-                p['status'] = 'leads' if p['status'] != 'retired' else p['status']
-                out['leads'] += 1
-        out['peaks'] = sorted(out['peaks'].values(), key=lambda p: -p['best'])
+            pr = peak_round(ev, _round_t(r['round']))
+            fin = _final_of((lv['subs'] or {}).get(r['round']))
+            bp = pr['peaks'][0] if pr['peaks'] else None
+            out['recent'].append({'round': r['round'], 'proposed': pr['counts']['proposed'],
+                                  'peaks_led': pr['counts']['peaks_led'], 'lead_steps': pr['counts']['lead_steps'],
+                                  'best_peak': bp and bp['id'], 'best_peak_score': bp and bp['best'],
+                                  'final': fin and fin['score'], 'final_peak': _origin(fin, pr['peaks'])})
         return out
-    return CACHE.get('peaks_live', 20, q)
+    return CACHE.get('peaks_view', 20, q)
 
 
 def _act_text(e):
@@ -552,36 +1029,6 @@ def actions(n=10):
     return out[:n]
 
 
-def _verdict(why):
-    w = str(why or '')
-    if 'ENDED EARLY' in w:
-        return 'Ended early', 'warn'
-    for pre, label, tone in (('observed: KEEP', 'Not rejected', 'good'), ('observed: ROLLBACK', 'Rolled back', 'bad'),
-                             ('observed: INTERRUPTED', 'Interrupted', 'warn'), ('review: REJECT', 'Rejected', 'bad'),
-                             ('review: MORE_EVIDENCE', 'More evidence', 'warn'), ('BUILD:', 'Not buildable', 'bad'),
-                             ('DEFECT:', 'Tool defect', 'warn'), ('not approved', 'Not approved', 'warn'),
-                             ('C comparison failed', 'C run failed', 'bad')):
-        if w.startswith(pre):
-            return label, tone
-    return 'Closed', 'info'
-
-
-def closed(open_ids=(), n=6):
-    """The last closures, newest first: one per cycle, none of a cycle that was re-opened since."""
-    out, seen = [], set(open_ids)
-    for r in G.ledger(n=60, ideas_only=False)[::-1]:
-        if r.get('cycle') in seen:
-            continue
-        seen.add(r.get('cycle'))
-        if len(out) >= n:
-            break
-        label, tone = _verdict(r.get('why'))
-        out.append({'cycle': r.get('cycle'), 'at': r.get('at'), 'label': label, 'tone': tone,
-                    'what': _change_text({'policy_change': r.get('change')}) or _short(r.get('opportunity'), 100),
-                    'why': _short(r.get('why'), 220)})
-    return out
-
-
 # ---- the view --------------------------------------------------------------------------------------------------------
 def alerts(h, trial, pipe, acts):
     out = []
@@ -600,7 +1047,7 @@ def alerts(h, trial, pipe, acts):
     for a in acts:
         stale = any(f' {cid} ' in f' {a["text"]} ' for cid in open_ids) and a['text'].startswith('Build of')
         if a['tone'] == 'bad' and (time.time() - (a.get('ts') or 0)) < 6 * 3600 and not stale \
-                and 'rollback' not in a['text'].lower():
+                and 'rollback' not in a['text'].lower() and 'rolled back' not in a['text'].lower():
             out.append({'level': 'warning', 'text': a['text']})
     return out[:6]
 
@@ -615,11 +1062,11 @@ def view():
             trial = trial_view(cid, vals, now)
             break
     if trial and not (au.get('acts') or {}).get('arm') and trial.get('stage') in ('arming', 'armed', 'approved'):
-        trial.update(stage='held', tone='waiting', text='Held: loading is switched off (Boris 2026-12-03, until the trial '
-                                                        'protocol is in place). Nothing loads while it is off.')
-        trial['steps'] = dict(trial['steps'], Armed='todo')
+        trial.update(stage='held', tone='waiting', status={'label': 'Held', 'tone': 'waiting'},
+                     text='Held: the autonomy\'s load act is off -- nothing loads until it is switched back on '
+                          '(cli autonomy on)')
     ctx = {'now': now, 'replays': _replays(), 'builds': _builds(), 'autonomy_on': au.get('enabled'),
-           'trial_cycle': trial and trial['cycle']}
+           'trial_cycle': trial and trial['cycle'], 'c_holds': c_holds()}
     pipe = pipeline(cyc, ctx)
     for c in pipe:                                    # the trial's own row says what the trial card says
         if trial and c['id'] == trial['cycle']:
@@ -627,11 +1074,14 @@ def view():
     acts = actions()
     h = health(now, au)
     res = results(trial and trial.get('live_since'))
+    pk = peaks_view()
+    if pk.get('recent'):                              # each earlier peak round with its published margin
+        by = {str(r['round'])[:16]: r for r in res['rounds']}
+        pk = dict(pk, recent=[dict(x, margin=(by.get(x['round']) or {}).get('margin'),
+                                   outcome=(by.get(x['round']) or {}).get('outcome')) for x in pk['recent']])
     return {'now': now, 'health': h, 'alerts': alerts(h, trial, pipe, acts), 'trial': trial, 'pipeline': pipe,
-            'peaks': peaks_live(),
-            'stages': STAGES, 'results': res, 'actions': acts, 'budget': budget(now),
-            'closed': closed([c[0] for c in cyc if not c[2].get('closed')]),
-            'acts_on': au.get('acts')}
+            'peaks': pk,
+            'stages': STAGES, 'results': res}
 
 
 _STATE_LK = threading.Lock()

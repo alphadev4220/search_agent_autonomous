@@ -11,6 +11,7 @@
   --bad: #bf3a31; --bad-bg: #fbe8e6; --shadow: 0 1px 2px rgba(20, 30, 45, .05), 0 1px 1px rgba(20, 30, 45, .03);
   --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  --s1: #257de0; --s2: #f47230; --s3: #00b894;
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
@@ -18,10 +19,12 @@
     --bg: #0e1115; --surface: #161a20; --ink: #e6e9ed; --muted: #9ba5b2; --faint: #6c7684; --line: #252b33;
     --accent: #82a4ff; --accent-bg: rgba(130, 164, 255, .13); --good: #52c48d; --good-bg: rgba(82, 196, 141, .13);
     --warn: #e2a64e; --warn-bg: rgba(226, 166, 78, .13); --bad: #f27a6f; --bad-bg: rgba(242, 122, 111, .13);
+    --s1: #338ced; --s2: #e76624; --s3: #00a888;
     --shadow: none; color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
+  --s1: #338ced; --s2: #e76624; --s3: #00a888;
   --bg: #0e1115; --surface: #161a20; --ink: #e6e9ed; --muted: #9ba5b2; --faint: #6c7684; --line: #252b33;
   --accent: #82a4ff; --accent-bg: rgba(130, 164, 255, .13); --good: #52c48d; --good-bg: rgba(82, 196, 141, .13);
   --warn: #e2a64e; --warn-bg: rgba(226, 166, 78, .13); --bad: #f27a6f; --bad-bg: rgba(242, 122, 111, .13);
@@ -62,34 +65,40 @@ button.theme:focus-visible, summary:focus-visible { outline: 2px solid var(--acc
   box-shadow: var(--shadow); min-width: 0; }
 .card h2 { margin: 0 0 12px; font-size: 13px; font-weight: 600; display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
 .card h2 .count { color: var(--faint); font-weight: 500; }
-.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-@media (max-width: 820px) { .grid2 { grid-template-columns: 1fr; } }
 
 /* the live trial */
-.now .head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; margin-bottom: 4px; }
-.now .headline { font-size: 17px; font-weight: 600; margin: 6px 0 10px; letter-spacing: -.005em; text-wrap: balance; }
 .chips { display: flex; gap: 6px; flex-wrap: wrap; }
 .chip { font-family: var(--mono); font-size: 12px; padding: 2px 8px; border-radius: 6px; background: var(--accent-bg);
   color: var(--accent); }
-.track { display: grid; grid-template-columns: repeat(5, 1fr); margin: 18px 0 4px; }
-.track .st { position: relative; text-align: center; font-size: 12px; color: var(--faint); padding-top: 18px; }
-.track .st::before { content: ""; position: absolute; top: 5px; left: 0; right: 0; height: 2px; background: var(--line); }
-.track .st:first-child::before { left: 50%; }
-.track .st:last-child::before { right: 50%; }
-.track .st::after { content: ""; position: absolute; top: 0; left: calc(50% - 6px); width: 12px; height: 12px;
-  border-radius: 50%; background: var(--surface); border: 2px solid var(--line); }
-.track .done { color: var(--ink); }
-.track .done::after { background: var(--good); border-color: var(--good); }
-.track .done::before { background: var(--good); }
-.track .current { color: var(--accent); font-weight: 600; }
-.track .current::after { border-color: var(--accent); background: var(--accent-bg); }
-.track .bad { color: var(--bad); font-weight: 600; }
-.track .bad::after { background: var(--bad); border-color: var(--bad); }
-.track .good { color: var(--good); font-weight: 600; }
-.track .good::after { background: var(--good); border-color: var(--good); }
-.cmp { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
-.cmp > div { background: var(--bg); border-radius: 10px; padding: 10px 12px; }
-.cmp .v { font-size: 18px; font-weight: 600; }
+.now .top { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.now .tname { font-size: 16px; font-weight: 650; letter-spacing: -.005em; }
+.now .spacer { flex: 1; }
+.now .headline { font-size: 15px; font-weight: 600; margin: 8px 0 12px; }
+.slots { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px; }
+.slot { border-radius: 8px; padding: 6px 9px; background: var(--bg); min-width: 0; }
+.slot .t { font-size: 11px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.slot .v { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.slot.won { background: var(--good-bg); }
+.slot.won .v { color: var(--good); }
+.slot.lost .v { color: var(--bad); }
+.slot.running { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.slot.running .v { color: var(--accent); }
+.slot.scoring .v, .slot.sat-out .v { color: var(--warn); }
+.slot.next { box-shadow: inset 0 0 0 1px var(--line); }
+.slot.next .v { color: var(--muted); font-weight: 500; }
+.slot.todo { opacity: .5; }
+.slot.todo .v { color: var(--faint); font-weight: 500; }
+.goals { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 12px; }
+.goal { background: var(--bg); border-radius: 10px; padding: 10px 12px; display: grid; gap: 3px; min-width: 0; }
+.goal .gh { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.goal .gk { font-size: 11.5px; color: var(--faint); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
+.goal .gv { font-size: 18px; font-weight: 650; display: flex; align-items: center; }
+.goal .gn { font-size: 12px; color: var(--muted); }
+.pips { display: inline-flex; gap: 5px; margin-left: 10px; }
+.pips i { width: 10px; height: 10px; border-radius: 50%; background: var(--line); }
+.pips i.on { background: var(--good); }
+.now .note { font-size: 12px; color: var(--faint); margin-top: 10px; }
+@media (max-width: 680px) { .slots { grid-template-columns: repeat(4, minmax(0, 1fr)); } .goals { grid-template-columns: 1fr; } }
 .empty { color: var(--faint); font-size: 13.5px; }
 
 /* results */
@@ -105,14 +114,6 @@ svg.bars .tick { fill: var(--faint); font: 11px var(--sans); font-variant-numeri
 .tip { position: fixed; pointer-events: none; background: var(--ink); color: var(--bg); font-size: 12px; padding: 5px 8px;
   border-radius: 6px; white-space: nowrap; opacity: 0; transition: opacity .1s; z-index: 5; }
 .caption { font-size: 12px; color: var(--faint); margin-top: 6px; }
-
-/* agent */
-.meter { height: 6px; background: var(--bg); border-radius: 999px; overflow: hidden; margin: 14px 0 4px; }
-.meter i { display: block; height: 100%; background: var(--accent); border-radius: 999px; }
-.small { font-size: 12px; color: var(--muted); }
-.acts { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 12px; }
-.tag { font-size: 12px; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--line); color: var(--faint); }
-.tag.on { color: var(--good); background: var(--good-bg); border-color: transparent; }
 
 /* pipeline */
 .cy { border-top: 1px solid var(--line); }
@@ -133,6 +134,8 @@ svg.bars .tick { fill: var(--faint); font: 11px var(--sans); font-variant-numeri
 .state.working { background: var(--accent-bg); color: var(--accent); }
 .state.waiting { background: var(--warn-bg); color: var(--warn); }
 .state.blocked, .state.attention { background: var(--bad-bg); color: var(--bad); }
+.state.good { background: var(--good-bg); color: var(--good); }
+.state.pending { background: var(--bg); color: var(--muted); }
 .cy .more { padding: 0 2px 14px 118px; display: grid; gap: 9px; font-size: 13px; }
 .cy .more b { display: block; font-size: 11px; color: var(--faint); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
 @media (max-width: 620px) {
@@ -149,21 +152,27 @@ table.pk th { text-align: left; font-size: 11px; color: var(--faint); font-weigh
 table.pk td { padding: 6px 8px; border-bottom: 1px solid var(--line); }
 table.pk .r { text-align: right; }
 table.pk tr:last-child td { border-bottom: 0; }
+table.pk td.why { color: var(--muted); font-size: 12px; max-width: 260px; }
+.pk-tiles { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
+@media (max-width: 860px) { .pk-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.pk-tile { background: var(--bg); border-radius: 10px; padding: 9px 12px; min-width: 0; }
+.pk-tile .k { font-size: 11.5px; color: var(--faint); }
+.pk-tile .v { font-size: 20px; font-weight: 650; letter-spacing: -.01em; }
+.pk-tile .s { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin-top: 14px; }
+.legend .key { display: inline-block; width: 16px; height: 2px; vertical-align: middle; margin-right: 6px; border-radius: 1px; }
+.legend .key.thin { height: 1px; }
+svg.pkc { width: 100%; height: auto; display: block; margin-top: 6px; overflow: visible; touch-action: none; }
+svg.pkc .grid { stroke: var(--line); stroke-width: 1; }
+svg.pkc .tick { fill: var(--faint); font: 11px var(--sans); font-variant-numeric: tabular-nums; }
+svg.pkc .lbl { fill: var(--ink); font: 600 11.5px var(--sans); }
+svg.pkc .mark { stroke: var(--faint); stroke-width: 1; }
+svg.pkc .cross { stroke: var(--muted); stroke-width: 1; opacity: 0; }
+.keyline { display: inline-block; width: 12px; height: 2px; border-radius: 1px; margin-right: 6px; vertical-align: middle; }
+.sub2 { font-size: 12px; font-weight: 600; color: var(--muted); margin: 18px 0 6px; }
+.tip .row { display: flex; gap: 8px; align-items: center; }
+.tip .row b { font-weight: 650; }
 
-/* lists */
-.list { display: grid; }
-.li { display: grid; grid-template-columns: 46px minmax(0, 1fr); gap: 10px; padding: 7px 0; border-top: 1px solid var(--line);
-  font-size: 13px; }
-.li:first-child { border-top: 0; }
-.li .when { color: var(--faint); font-size: 12px; }
-.li .bad { color: var(--bad); }
-.li .good { color: var(--good); }
-.li .warn { color: var(--warn); }
-.badge { font-size: 11.5px; font-weight: 600; padding: 1px 7px; border-radius: 5px; margin-right: 6px; }
-.badge.good { background: var(--good-bg); color: var(--good); }
-.badge.bad { background: var(--bad-bg); color: var(--bad); }
-.badge.warn { background: var(--warn-bg); color: var(--warn); }
-.badge.info { background: var(--bg); color: var(--muted); }
 .banner { display: none; padding: 9px 13px; border-radius: 10px; background: var(--bad-bg); color: var(--bad); }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
@@ -171,7 +180,7 @@ table.pk tr:last-child td { border-bottom: 0; }
 <body>
 <div class="wrap">
   <header>
-    <div><h1>Policy agent</h1><div class="sub">Minos SN107 · finds the search policy that wins rounds, and trials it live</div></div>
+    <div><h1>Policy agent</h1><div class="sub">Minos SN107 · finds each round's best peak fast: propose, pick, climb — and trials each change live</div></div>
     <div class="right">
       <span id="health" class="pill"><span class="dot"></span><span>…</span></span>
       <span id="auto" class="pill">Autonomy</span>
@@ -185,17 +194,9 @@ table.pk tr:last-child td { border-bottom: 0; }
 
   <section class="card" id="peaks"></section>
 
-  <div class="grid2">
-    <section class="card" id="results"></section>
-    <section class="card" id="agent"></section>
-  </div>
-
   <section class="card"><h2>Pipeline <span class="count" id="pcount"></span></h2><div id="pipeline"></div></section>
 
-  <div class="grid2">
-    <section class="card"><h2>What the agent did</h2><div class="list" id="actions"></div></section>
-    <section class="card"><h2>Closed ideas</h2><div class="list" id="closed"></div></section>
-  </div>
+  <section class="card" id="results"></section>
 </div>
 <div class="tip" id="tip"></div>
 
@@ -203,16 +204,9 @@ table.pk tr:last-child td { border-bottom: 0; }
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const hm = ts => ts ? new Date(ts * 1000).toISOString().slice(11, 16) + 'Z' : '—';
-const ago = ts => {
-  if (!ts) return '—';
-  const s = Date.now() / 1000 - ts;
-  if (s < 90) return Math.round(s) + 's';
-  if (s < 5400) return Math.round(s / 60) + 'm';
-  if (s < 172800) return (s / 3600).toFixed(1) + 'h';
-  return Math.round(s / 86400) + 'd';
-};
 const sgn = (x, d = 3) => x === null || x === undefined ? '—' : (x > 0 ? '+' : x < 0 ? '−' : '') + Math.abs(x).toFixed(d);
 const open = new Set();
+const rid2ts = r => r ? Date.parse(String(r).slice(0, 16) + ':00Z') / 1000 : null;
 
 (function theme() {
   const saved = localStorage.getItem('pa-theme');
@@ -246,32 +240,212 @@ function trial(t) {
       <div class="empty">When a change passes its test on C and the review, the agent approves it and loads it right after a round's submission. One trial at a time.</div>`;
     return;
   }
-  const steps = Object.entries(t.steps || {});
-  const label = k => k === 'Observed' ? `Observed ${t.done}/${t.n_trial}` : k;
-  const cmp = (t.trial && t.baseline && t.trial.n) ? `<div class="cmp">
-      <div><div class="label">Trial · ${t.trial.n} round(s)</div><div class="v num">${t.trial.wins} win(s) · ${sgn(t.trial.mean_margin)}</div></div>
-      <div><div class="label">Before · ${t.baseline.n} round(s)</div><div class="v num">${t.baseline.wins} win(s) · ${sgn(t.baseline.mean_margin)}</div></div></div>` : '';
-  el.innerHTML = `<div class="head"><span class="label">Live trial</span><span class="mono muted">${esc(t.bundle || '')} · ${esc(t.cycle)}</span>
-      <span class="muted" style="font-size:12.5px">${esc((t.role || '').replace(/_/g, ' '))}</span></div>
-    <div class="headline">${esc(t.text)}</div>
-    <div class="chips">${(t.change || '').split(' ').filter(Boolean).map(c => `<span class="chip">${esc(c)}</span>`).join('')}</div>
-    <div class="track">${steps.map(([k, v]) => `<div class="st ${v}">${esc(label(k))}</div>`).join('')}</div>${cmp}
-    ${(t.trips || []).length ? `<div class="alert warning" style="margin-top:12px">${esc(t.trips.join('; '))}</div>` : ''}`;
+  const sw = t.switches || [];
+  const chips = sw.slice(0, 3).map(c => `<span class="chip">${esc(c)}</span>`).join('')
+    + (sw.length > 3 ? `<span class="chip" title="${esc(sw.slice(3).join(' '))}">+${sw.length - 3}</span>` : '');
+  const st = t.status || {label: t.stage, tone: t.tone};
+  // the trial's rounds, one slot each: scored (its margin), waiting for its score, running, next, to come
+  const slot = (s, i) => {
+    const when = s.state === 'next' || s.state === 'todo' ? hm(s.starts) : hm(rid2ts(s.round));
+    const v = {won: sgn(s.margin), lost: sgn(s.margin), tie: sgn(s.margin), scoring: 'scoring', running: `min ${Math.round(s.minute || 0)}`,
+      'sat out': 'sat out', next: 'next', todo: '—'}[s.state] ?? s.state;
+    const tip = `round ${i + 1} · ${when}` + (s.margin != null ? ` · margin ${sgn(s.margin)} · rank ${s.rank ?? '—'}` : ` · ${s.state}`);
+    return `<div class="slot ${esc(s.state.replace(' ', '-'))}" title="${esc(tip)}"><div class="t">${i + 1} · ${esc(when)}</div><div class="v">${esc(v)}</div></div>`;
+  };
+  const slots = (t.slots || []).length ? `<div class="slots" aria-label="The trial's ${t.n_trial} rounds">${t.slots.map(slot).join('')}</div>` : '';
+  // what it must do to be kept: each frozen rejection condition turned around, with its reading now
+  const chip = g => g.state === 'pass' ? ['good', 'met'] : g.state === 'fail' ? ['blocked', 'fails']
+    : g.lean === 'ahead' ? ['good', 'on track'] : g.lean === 'behind' ? ['waiting', 'behind'] : ['pending', 'open'];
+  const goal = g => {
+    const [cls, word] = chip(g);
+    const val = g.kind === 'margin' ? `<div class="gv num">${g.now == null ? '—' : sgn(g.now)}</div>`
+      : g.kind === 'count' ? `<div class="gv num">${g.have} of ${g.k}<span class="pips" aria-hidden="true">${Array.from({length: g.k}, (_, i) => `<i class="${i < g.have ? 'on' : ''}"></i>`).join('')}</span></div>`
+      : '';
+    const need = g.kind === 'text' ? `${g.text} · ${g.detail}` : g.need;
+    return `<div class="goal" title="${esc(g.text)} (${esc(g.detail)})"><div class="gh"><span class="gk">${esc(g.label)}</span><span class="state ${cls}">${word}</span></div>${val}<div class="gn">${esc(need)}</div></div>`;
+  };
+  const goals = (t.goals || []).length ? `<div class="goals">${t.goals.map(goal).join('')}</div>` : '';
+  const warn = (t.trips || []).concat(t.confounded ? [`${t.confounded} trial round(s) ran another policy than the trial's; 3 roll it back`] : []);
+  el.innerHTML = `<div class="top"><span class="label">Live trial</span><span class="tname">${esc(t.name || t.cycle)}</span>
+      <span class="chips">${chips}</span><span class="spacer"></span><span class="state ${esc(st.tone)}">${esc(st.label)}</span></div>
+    <div class="headline">${esc(t.text)}</div>${slots}${goals}
+    ${warn.length ? `<div class="alert warning" style="margin-top:12px">${esc(warn.join('; '))}</div>` : ''}
+    <div class="note">${t.note ? esc(t.note) + ' · ' : ''}<span class="mono">${esc(t.bundle || '')} · ${esc(t.cycle)}</span></div>`;
+}
+
+// ---- the live round's peaks: proposed, climbing, retired, leading; the champion and where it came from ----------------
+const PK_CHIP = {leading: ['good', 'leads'], ranked: ['working', 'climbing'], probing: ['waiting', 'probing'],
+  closed: ['pending', 'search ended'], open_end: ['pending', 'open at the end'], retired: ['pending', 'retired']};
+
+function recentPeaks(rs) {
+  if (!rs.length) return '';
+  return `<div class="sub2">Earlier rounds with peaks</div><div class="tbl-wrap"><table class="pk"><thead><tr><th>Round</th>
+    <th class="r">Proposed</th><th class="r">Peaks that led</th><th>Best peak</th><th class="r">Final</th><th>Final from</th>
+    <th class="r">Margin</th></tr></thead><tbody>` + rs.map(r => `<tr><td class="num">${hm(rid2ts(r.round))}</td>
+    <td class="r num">${r.proposed}</td><td class="r num">${r.peaks_led} · ${r.lead_steps} step(s)</td>
+    <td><span class="mono">${esc(r.best_peak || '—')}</span> <span class="num muted">${r.best_peak_score != null ? r.best_peak_score.toFixed(3) : ''}</span></td>
+    <td class="r num">${r.final != null ? r.final.toFixed(3) : '—'}</td><td>${r.final_peak ? `<span class="mono">${esc(r.final_peak)}</span>` : 'rest of the search'}</td>
+    <td class="r num">${sgn(r.margin)}</td></tr>`).join('') + '</tbody></table></div>';
 }
 
 function peaks(pk) {
   const el = $('peaks');
   pk = pk || {};
-  const list = pk.peaks || [];
-  const head = `<h2>Peaks · live round ${esc((pk.round || '').slice(11, 16))}${pk.round ? 'Z' : ''} <span class="count">${
-    pk.on == null ? 'the portfolio switches on after the opening' : `on at minute ${pk.on.toFixed(1)} · search #${pk.search} · ${list.length} peak(s) · ${pk.leads} lead(s)`}</span></h2>`;
-  if (!list.length) { el.innerHTML = head + '<div class="empty">No peak founded yet in this search.</div>'; return; }
-  const chip = {leads: 'good', ranked: 'working', probing: 'waiting', retired: ''};
-  el.innerHTML = head + `<div class="tbl-wrap"><table class="pk"><thead><tr><th>Peak</th><th>Status</th><th class="r">Founded</th><th class="r">Best</th><th class="r">Projected</th><th class="r">Gens</th><th class="r">Leads</th></tr></thead><tbody>`
-    + list.slice(0, 12).map(p => `<tr><td class="mono">${esc(p.id)}</td><td><span class="state ${chip[p.status] || ''}">${esc(p.status)}</span></td>
-      <td class="r num">min ${p.t_found.toFixed(1)} · ${p.found.toFixed(3)}</td><td class="r num">${p.best.toFixed(3)}</td>
-      <td class="r num">${p.proj.toFixed(3)}</td><td class="r num">${p.gens}</td><td class="r num">${p.led}</td></tr>`).join('')
-    + `</tbody></table></div>`;
+  const list = pk.peaks || [], c = pk.counts || {}, rt = rid2ts(pk.round), live = pk.state === 'on';
+  const ons = pk.on || [];
+  const note = {off: 'the portfolio is off on the live miner', none: 'no round logged yet', ended: 'round over',
+    sits_out: `the miner sits this round out · next round ${hm(pk.next_round)}`,
+    waiting: 'the portfolio switches on after the opening',
+    on: ons.length ? `on since minute ${ons[ons.length - 1].minute.toFixed(1)} · search #${pk.search}` : 'on'}[pk.state] || '';
+  const minute = pk.minute != null && pk.state !== 'ended' && pk.state !== 'sits_out' ? ` · minute ${Math.min(72, Math.max(0, pk.minute)).toFixed(0)} of 72` : '';
+  const head = `<h2>Peaks · round ${rt ? hm(rt) : '—'}${esc(minute)} <span class="count">${esc(note)}</span></h2>`;
+  const recent = recentPeaks(pk.recent || []);
+  if (!list.length) {
+    const why = pk.state === 'sits_out' ? `The miner was restarted at ${hm(pk.sits_out.restarted)}, inside this round, and sits it out: the peaks start with round ${hm(pk.sits_out.next_round)}.`
+      : pk.state === 'off' ? 'MINOS_V2_SUPPLY_PEAKS is not 1 in the live .env: the search runs without the peak portfolio.'
+      : pk.state === 'waiting' ? 'The portfolio proposes its first peaks once the opening is done (its cold queue empty and 200 configs scored).'
+      : 'No peak proposed yet in this round.';
+    el.innerHTML = head + `<div class="empty">${esc(why)}</div>` + recent;
+    return;
+  }
+
+  // the figures
+  const ch = pk.champion, bp = pk.best_peak;
+  const chSub = !ch ? (bp ? `best peak ${bp.id} ${bp.best.toFixed(4)}` : '')
+    : ch.peak ? `from ${ch.peak}, a peak's lead${ch.post ? ` · post #${ch.post}` : ''}`
+    : `from the rest of the search${bp ? ` · best peak ${bp.id} ${Math.abs(bp.best - ch.score) < 5e-5 ? 'level with it' : sgn(bp.best - ch.score, 4)}` : ''}`;
+  const tile = (k, v, sub) => `<div class="pk-tile"><div class="k">${esc(k)}</div><div class="v num">${v}</div><div class="s" title="${esc(sub)}">${esc(sub)}</div></div>`;
+  const tiles = `<div class="pk-tiles">
+    ${tile('Proposed', c.proposed ?? 0, 'distinct peaks')}
+    ${tile('Open now', live ? (c.open ?? 0) : '—', live ? `${c.probing ?? 0} probing` : 'the round is over')}
+    ${tile('Retired', c.retired ?? 0, 'below the leader, or merged')}
+    ${tile('Generations', c.gens ?? 0, `${c.scored ?? 0} children scored`)}
+    ${tile('Led the round', c.peaks_led ?? 0, `${c.lead_steps ?? 0} round-best step(s)`)}
+    ${tile(ch && ch.final ? 'Final config' : 'Champion now', ch ? ch.score.toFixed(4) : '—', chSub)}</div>`;
+
+  // the landscape: every peak a mountain -- its summit the best score it reached, a line across it the score it was
+  // founded on, a hollow dot where its climb points; peaks sit by how alike their settings are (the miner's own config
+  // distance on one axis), the champion we posted in ink
+  const land = pk.land || {}, champ = land.champion, lead = pk.leader || [], lastOf = a => a[a.length - 1];
+  const W = 1000, H = 290, L = 58, R = 24, T = 26, B = 22, pw = W - L - R, ph = H - T - B;
+  const nodes = list.filter(p => p.x != null).map(p => ({p, x: p.x})).concat(champ ? [{p: null, x: 0, champ: true}] : [])
+    .sort((a, b) => a.x - b.x);
+  const gapU = (land.d_min || 0.35) * 0.5;               // distinct peaks are >= d_min apart in the full space
+  for (let i = 1; i < nodes.length; i++) if (nodes[i].x - nodes[i - 1].x < gapU) nodes[i].x = nodes[i - 1].x + gapU;
+  const x0 = (nodes.length ? nodes[0].x : 0) - 1.4 * gapU, x1 = (nodes.length ? nodes[nodes.length - 1].x : 0) + 1.4 * gapU;
+  const X = u => L + (u - x0) / (x1 - x0) * pw;
+  const sig = Math.max(3, Math.min(26, 0.42 * gapU / (x1 - x0) * pw));
+  const sBest = lead.length ? lastOf(lead)[1] : null;
+  const hv = nodes.map(n => n.champ ? champ.score : n.p.best)
+    .concat(nodes.filter(n => !n.champ).map(n => n.p.found), sBest != null ? [sBest] : [],
+      nodes.filter(n => n.p && n.p.slot && n.p.proj > n.p.best).map(n => n.p.proj));
+  let lo = Math.min(...hv), hi = Math.max(...hv);
+  const pad = Math.max((hi - lo) * 0.1, 0.002);
+  lo -= pad; hi += pad * 1.6;
+  const y = v => T + (hi - v) / (hi - lo) * ph, yb = T + ph;
+  const raw = (hi - lo) / 4, mag = Math.pow(10, Math.floor(Math.log10(raw))), nice = [1, 2, 2.5, 5, 10].map(f => f * mag).find(s => s >= raw);
+  let dec = 0;
+  while (dec < 6 && Math.abs(Math.round(nice * 10 ** dec) - nice * 10 ** dec) > 1e-6) dec++;
+  let yt = '';
+  for (let v = Math.ceil(lo / nice) * nice; v <= hi + 1e-9; v += nice)
+    yt += `<line class="grid" x1="${L}" x2="${W - R}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}"></line><text class="tick" x="${L - 8}" y="${(y(v) + 4).toFixed(1)}" text-anchor="end">${v.toFixed(dec)}</text>`;
+  const mountain = (cx, top) => {                         // a smooth summit, 3 sigma each side, on the valley floor
+    let line = '';
+    for (let i = 0; i <= 36; i++) {
+      const u = -3 + i / 6;
+      line += `${i ? 'L' : 'M'}${(cx + u * sig).toFixed(1)},${(yb - (yb - top) * Math.exp(-u * u / 2)).toFixed(1)}`;
+    }
+    return {fill: `M${(cx - 3 * sig).toFixed(1)},${yb}` + line.replace(/^M/, 'L') + `L${(cx + 3 * sig).toFixed(1)},${yb}Z`, line};
+  };
+  const halfAt = (top, lev) => (lev >= yb || lev <= top) ? 0 : sig * Math.sqrt(2 * Math.log((yb - top) / (yb - lev)));
+  const look = n => n.champ ? {c: 'var(--ink)', f: .12, w: 2, o: .9} : n.p.slot ? {c: `var(--s${n.p.slot})`, f: .22, w: 2, o: 1}
+    : {c: 'var(--faint)', f: n.p.status === 'retired' ? .07 : .12, w: 1, o: n.p.status === 'retired' ? .5 : .8};
+  // back to front: the grey peaks (tallest first), then the champion and the coloured peaks on top of them
+  const key = n => (n.champ || (n.p && n.p.slot) ? 1e6 : 0) - (n.champ ? champ.score : n.p.best);
+  const back2front = nodes.slice().sort((a, b) => key(a) - key(b));
+  let shapes = '', marks = '';
+  back2front.forEach(n => {
+    const cx = X(n.x), h = n.champ ? champ.score : n.p.best, top = y(h), s = look(n), m = mountain(cx, top);
+    shapes += `<path d="${m.fill}" fill="${s.c}" fill-opacity="${s.f}"></path>`
+      + `<path d="${m.line}" fill="none" stroke="var(--surface)" stroke-width="${s.w + 2}" stroke-linejoin="round"></path>`
+      + `<path d="${m.line}" fill="none" stroke="${s.c}" stroke-width="${s.w}" stroke-opacity="${s.o}" stroke-linejoin="round" stroke-linecap="round"></path>`;
+    if (n.p && (n.p.slot || n.champ)) {
+      const yf = y(n.p.found), hw = halfAt(top, yf);
+      if (hw > 2) marks += `<line x1="${(cx - hw).toFixed(1)}" x2="${(cx + hw).toFixed(1)}" y1="${yf.toFixed(1)}" y2="${yf.toFixed(1)}" stroke="${s.c}" stroke-width="1.5"></line>`;
+      if (n.p.proj > n.p.best + 1e-4) marks += `<line x1="${cx.toFixed(1)}" x2="${cx.toFixed(1)}" y1="${top.toFixed(1)}" y2="${y(n.p.proj).toFixed(1)}" stroke="${s.c}" stroke-width="1"></line>`
+        + `<circle cx="${cx.toFixed(1)}" cy="${y(n.p.proj).toFixed(1)}" r="3.5" fill="var(--surface)" stroke="${s.c}" stroke-width="1.5"></circle>`;
+    }
+    const big = n.champ || (n.p && n.p.slot), led = n.p && n.p.led > 0;
+    marks += `<circle cx="${cx.toFixed(1)}" cy="${top.toFixed(1)}" r="${led ? 5.5 : big ? 4 : 2.2}" fill="${s.c}" fill-opacity="${big || led ? 1 : s.o}" stroke="var(--surface)" stroke-width="${big || led ? 2 : 1}"></circle>`;
+    n.cx = cx; n.top = top;
+  });
+  const sLine = sBest != null ? `<line x1="${L}" x2="${W - R}" y1="${y(sBest).toFixed(1)}" y2="${y(sBest).toFixed(1)}" stroke="var(--ink)" stroke-width="1" opacity=".45"></line>` : '';
+  // summit labels: the champion, then the coloured peaks; one that would overlap a placed label is left to the legend
+  const want = nodes.filter(n => n.champ).map(n => ({t: 'champion', n})).concat(nodes.filter(n => n.p && n.p.slot).sort((a, b) => a.p.slot - b.p.slot).map(n => ({t: n.p.id, n})));
+  const placedL = [];
+  want.forEach(o => {
+    const pj = o.n.p && o.n.p.proj > o.n.p.best + 1e-4 ? y(o.n.p.proj) - 4 : o.n.top;   // above its projection too
+    const w = 7 * o.t.length + 6, lx = o.n.cx - w / 2, ly = Math.min(o.n.top, pj) - 10;
+    if (!placedL.some(q => Math.abs(q.ly - ly) < 13 && lx < q.lx + q.w && q.lx < lx + w)) placedL.push({t: o.t, lx, ly, w, cx: o.n.cx});
+  });
+  const labels = placedL.map(q => `<text class="lbl" x="${q.cx.toFixed(1)}" y="${q.ly.toFixed(1)}" text-anchor="middle">${esc(q.t)}</text>`).join('');
+  const chart = nodes.length ? `<svg class="pkc" id="pkc" viewBox="0 0 ${W} ${H}" role="img" aria-label="The round's peaks as mountains: height is the best score each reached; the table below lists every value">
+    ${yt}${sLine}<g>${shapes}${marks}</g>${labels}
+    <rect id="pkhit" x="${L}" y="${T - 20}" width="${pw}" height="${ph + 20}" fill="transparent"></rect></svg>`
+    : `<div class="empty" style="margin-top:12px">The landscape appears once the round's settings and the champion's config can be read.</div>`;
+  const colored = list.filter(p => p.slot).sort((a, b) => a.slot - b.slot);
+  const legend = `<div class="legend">${champ ? '<span><i class="key" style="background:var(--ink)"></i>champion we posted</span>' : ''}${colored.map(p =>
+    `<span><i class="key" style="background:var(--s${p.slot})"></i>${esc(p.id)}</span>`).join('')}<span><i class="key thin" style="background:var(--faint)"></i>other peaks</span>${sBest != null ? `<span><i class="key thin" style="background:var(--ink)"></i>search best ${sBest.toFixed(4)}</span>` : ''}<span>— founded at</span><span>○ where its climb points</span><span>● larger: led the round</span></div>`;
+
+  // every peak in numbers: the open ones first, then the rest by height
+  const order = {leading: 0, ranked: 1, probing: 2, open_end: 3, closed: 3, retired: 4};
+  const rows = list.slice().sort((a, b) => (order[a.status] - order[b.status]) || (b.best - a.best));
+  const shown = rows.slice(0, 10);
+  const table = `<div class="tbl-wrap" style="margin-top:12px"><table class="pk"><thead><tr><th>Peak</th><th>Status</th><th class="r">Founded</th>
+    <th class="r">Best</th><th class="r">Climbed</th><th class="r">Projected</th><th class="r">Gens</th><th class="r">Leads</th><th>Why it ended</th></tr></thead><tbody>`
+    + shown.map(p => {
+      const [cls, word] = PK_CHIP[p.status] || ['pending', p.status];
+      return `<tr><td class="mono">${p.slot ? `<i class="keyline" style="background:var(--s${p.slot})"></i>` : '<i class="keyline"></i>'}${esc(p.id)}${p.search ? ` <span class="muted">#${p.search}</span>` : ''}</td>
+        <td><span class="state ${cls}">${word}</span></td>
+        <td class="r num">min ${p.t_found.toFixed(1)} · ${p.found.toFixed(3)}${p.d_leader != null ? ` · d ${Number(p.d_leader).toFixed(2)}` : ''}</td>
+        <td class="r num">${p.best.toFixed(4)}</td><td class="r num">${sgn(p.best - p.found)}</td><td class="r num">${p.proj.toFixed(3)}</td>
+        <td class="r num">${p.gens}</td><td class="r num">${p.led}</td><td class="why">${esc(p.why || '')}</td></tr>`;
+    }).join('') + `</tbody></table></div>`
+    + (rows.length > shown.length ? `<div class="caption">${rows.length - shown.length} more peak(s) in this round, the lower ones; d = distance from the leader when founded.</div>`
+      : '<div class="caption">d = distance from the leader when founded (normalized on the round\'s bounds).</div>');
+
+  const cap = `<div class="caption">Each mountain is a proposed peak: its summit is the best score it reached. Peaks sit by how alike their settings are (the miner's own config distance, on one axis; distinct peaks are kept apart), the ink one is the champion we posted. Coloured: the peaks that led the round, then the highest that were climbed.</div>`;
+  el.innerHTML = head + tiles + legend + chart + cap + table + recent;
+
+  // hover: the nearest summit's story
+  const svg = $('pkc'), hit = $('pkhit'), tip = $('tip');
+  if (hit) {
+    hit.onpointermove = e => {
+      const b = svg.getBoundingClientRect(), sx = (e.clientX - b.left) / b.width * W;
+      let best = null;
+      nodes.forEach(n => { if (best === null || Math.abs(n.cx - sx) < Math.abs(best.cx - sx)) best = n; });
+      if (!best || Math.abs(best.cx - sx) > 3 * sig + 6) { tip.style.opacity = 0; return; }
+      tip.replaceChildren();
+      const add = (val, label) => {
+        const r = document.createElement('div'); r.className = 'row';
+        const v = document.createElement('b'); v.textContent = val; r.appendChild(v);
+        const l = document.createElement('span'); l.textContent = label; r.appendChild(l);
+        tip.appendChild(r);
+      };
+      if (best.champ) {
+        add(champ.score.toFixed(4), `champion ${champ.hash}`);
+      } else {
+        const p = best.p, [, word] = PK_CHIP[p.status] || ['', p.status];
+        add(p.best.toFixed(4), `${p.id} · ${word}`);
+        add(sgn(p.best - p.found, 4), `climbed from ${p.found.toFixed(4)} (founded min ${p.t_found.toFixed(1)})`);
+        add(String(p.gens), `generation(s) · ${p.led} lead(s)`);
+        if (p.proj > p.best + 1e-4) add(p.proj.toFixed(4), 'where its climb points');
+        if (p.why) add('', p.why);
+      }
+      tip.style.left = (e.clientX + 14) + 'px'; tip.style.top = (e.clientY - 20) + 'px'; tip.style.opacity = 1;
+    };
+    hit.onpointerleave = () => { tip.style.opacity = 0; };
+  }
 }
 
 function results(r) {
@@ -328,21 +502,6 @@ function results(r) {
   });
 }
 
-function agent(st) {
-  const b = st.budget || {}, pct = Math.min(100, 100 * (b.sessions_24h || 0) / (b.limit || 30));
-  const acts = st.acts_on || {}, list = st.pipeline || [];
-  const busy = list.filter(c => c.tone === 'working').length;
-  const names = {approve: 'approves', arm: 'loads', undo: 'rolls back', build: 'builds code', map: 'maps peaks on C'};
-  $('agent').innerHTML = `<h2>Agent</h2>
-    <div class="big">
-      <div><div class="v num">${list.length}</div><div class="k">open cycle(s) · ${busy} working</div></div>
-      <div><div class="v num">$${(b.cost_24h ?? 0).toFixed(2)}</div><div class="k">model cost · 24 h</div></div>
-    </div>
-    <div class="meter" role="img" aria-label="Model sessions used in 24 hours"><i style="width:${pct}%"></i></div>
-    <div class="small">${b.sessions_24h ?? 0} of ${b.limit ?? 30} model sessions in 24 h</div>
-    <div class="acts">${Object.keys(names).map(k => `<span class="tag ${acts[k] ? 'on' : ''}">${names[k]}</span>`).join('')}</div>`;
-}
-
 function pipeline(st) {
   const list = st.pipeline || [], stages = st.stages || [];
   $('pcount').textContent = list.length ? `${list.length} open · click a row for its story` : '';
@@ -366,24 +525,13 @@ function pipeline(st) {
     d.addEventListener('toggle', () => d.open ? open.add(d.dataset.id) : open.delete(d.dataset.id)));
 }
 
-function lists(st) {
-  const acts = st.actions || [];
-  $('actions').innerHTML = acts.length
-    ? acts.map(a => `<div class="li"><span class="when num">${ago(a.ts)}</span><span class="${esc(a.tone)}">${esc(a.text)}</span></div>`).join('')
-    : '<div class="empty">Nothing yet.</div>';
-  const cl = st.closed || [];
-  $('closed').innerHTML = cl.length
-    ? cl.map(c => `<div class="li"><span class="when num">${ago(c.at)}</span><span><span class="badge ${esc(c.tone)}">${esc(c.label)}</span><span class="mono muted">${esc(c.cycle)}</span><br><span class="muted">${esc(c.what || c.why)}</span></span></div>`).join('')
-    : '<div class="empty">Nothing closed yet.</div>';
-}
-
 async function refresh() {
   try {
     const r = await fetch('/api/state', {cache: 'no-store'});
     const st = await r.json();
     if (st.error) throw new Error(st.error);
     $('banner').style.display = 'none';
-    header(st.health); alerts(st.alerts); trial(st.trial); peaks(st.peaks); results(st.results); agent(st); pipeline(st); lists(st);
+    header(st.health); alerts(st.alerts); trial(st.trial); peaks(st.peaks); pipeline(st); results(st.results);
   } catch (e) {
     $('banner').textContent = 'The dashboard cannot read the agent: ' + e.message;
     $('banner').style.display = 'block';
