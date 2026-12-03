@@ -383,6 +383,7 @@ def aborts(loaded, absent, rs, pm2, now):
     return trips
 
 
+CONFOUND_MAX = 3                 # trial-period rounds that ran another policy (identity mismatch): the trial is undone
 MECH_PER_TICK = 2                # trial stores are ~1.5 GB: at most this many rounds' mechanics computed per tick
 UNDECIDED_GRACE_H = 3.0          # a complete trial whose protocol still cannot be evaluated after this: ROLLBACK
 
@@ -432,6 +433,10 @@ def observe(s, n_trial=None, n_base=None, probe=None, now=None):
         return {'final': False, 'need_attention': True,
                 'why': 'PROTOCOL: protocol.json is not the record that was loaded -- the trial cannot be judged'}
     t0 = float(loaded.get('restart_ts') or loaded['ts'])
+    expected = PT.expected_identity(rec)
+    if expected is None:
+        return {'final': False, 'need_attention': True,
+                'why': 'PROTOCOL: the incumbent\'s manifest the record names is gone -- trial identity cannot be checked'}
     caps, absent = [], []
     for p in CP.captures_dir().glob('round_*.json'):
         c = _json(p)
@@ -443,7 +448,18 @@ def observe(s, n_trial=None, n_base=None, probe=None, now=None):
                 and 'apollo' not in (pub.get('ours') or {}):
             absent.append(c['round_id'])
     caps.sort(key=lambda c: CP.t_of(c['round_id']))
-    after = [c for c in caps if CP.t_of(c['round_id']) >= t0 and _matches(c, b['env'])]
+    period = [c for c in caps if CP.t_of(c['round_id']) >= t0 and _matches(c, b['env'])]
+    after, confounded = [], []
+    for c in period:                  # every trial round bound to the trial's FULL identity, else confounded
+        try:
+            got = PT.identity_of(json.loads((Path(c.get('manifest') or '') / 'start.json').read_text()))
+            diff = PT.identity_diff(expected, got)
+        except (OSError, ValueError):
+            diff = ['no round manifest']
+        if diff:
+            confounded.append({'round': c['round_id'], 'diff': diff})
+        else:
+            after.append(c)
     trial = [c for c in after if (c.get('published') or {}).get('state') == 'scored'
              and (c.get('published') or {}).get('margin') is not None]
     tr = [{'round': c['round_id'], 'round_key': c['round_key'], 'margin': c['published']['margin'],
@@ -459,7 +475,7 @@ def observe(s, n_trial=None, n_base=None, probe=None, now=None):
                 'baseline_stats': {'n': base['n'], 'wins': base['wins'], 'ties': None,
                                    'mean_margin': base['mean_margin']},
                 'loaded_at': t0, 'protocol': {'sha256': rec['sha256'], 'rounds': n_total, 'evaluation': ev},
-                'rule': rec['keep_if']}
+                'confounded': confounded, 'rule': rec['keep_if']}
     rb = _json(d / 'rollback.json') if (d / 'rollback.json').exists() else None
     if (d / 'undone.json').exists():
         return dict(rec_view, final=True, verdict='ROLLBACK', why=(rb or {}).get('why') or 'rolled back (undone.json)',
@@ -475,19 +491,25 @@ def observe(s, n_trial=None, n_base=None, probe=None, now=None):
     why = None
     if trips:
         why = 'abort: ' + '; '.join(t['why'] for t in trips)
+    elif len(confounded) >= CONFOUND_MAX:
+        why = (f'confounded: {len(confounded)} trial-period rounds ran another policy than the trial\'s -- '
+               + ' | '.join(f'{x["round"][5:16]} {"; ".join(x["diff"])[:160]}' for x in confounded[-3:]))
     elif ev['verdict'] == 'ROLLBACK':
         held = [c for c in ev['conditions'] if c['holds'] is True]
         why = 'protocol: ' + '; '.join(f'({c["id"]}) {c["detail"]}' for c in held)
     elif ev['verdict'] == 'KEEP':
         return dict(rec_view, final=True, verdict='KEEP', undo=None,
-                    why='protocol: no rejection condition holds after ' + f'{n_total} rounds: '
+                    meaning='NOT REJECTED by its protocol -- not a demonstrated score gain',
+                    why=f'protocol: not rejected after {n_total} rounds (KEEP = no rejection condition fired; it is '
+                        'not a demonstrated score gain): '
                         + '; '.join(f'({c["id"]}) {c["detail"]}' for c in ev['conditions']))
     elif len(tr) >= n_total:
         last_t = max(CP.t_of(r['round']) for r in tr[:n_total]) + 72 * 60
         if now - last_t > UNDECIDED_GRACE_H * 3600:
             open_ = [c for c in ev['conditions'] if c['holds'] is None]
-            why = ('protocol: undecidable after ' + f'{UNDECIDED_GRACE_H:g} h -- '
-                   + '; '.join(f'({c["id"]}) {c["detail"]}' for c in open_) + ' -- not kept')
+            why = (f'protocol: UNKNOWN after {UNDECIDED_GRACE_H:g} h -- '
+                   + '; '.join(f'({c["id"]}) {c["detail"]}' for c in open_)
+                   + ' -- not kept (an unknown measurement is never a pass)')
     if why:
         rb = {'ts': now, 'why': why, 'trips': trips, 'now': any(t['now'] for t in trips),
               'conditions': ev['conditions']}

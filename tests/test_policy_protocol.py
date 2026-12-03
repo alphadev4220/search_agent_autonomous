@@ -39,7 +39,8 @@ def _round(final_cfg='c_home', final_local=92.4759, late_gain=0.0):
     seg = [_ln(41, '[v2-restart] search #1 starts at round minute 41.0 (31.0 min left): search #0 stalled -- its best '
                    '92.4000 rose only +0.01'),
            _ln(41.1, '[v2-restart] search #1: CARRY 24 config(s) around 2 area elite(s) of the earlier searches: x'),
-           _ln(60, '[v2-restart] search #2 (THE WAY HOME) starts at round minute 60.0 (12.0 min left): ...')]
+           _ln(60, '[v2-restart] search #2 (THE WAY HOME) starts at round minute 60.0 (12.0 min left): ...'),
+           _ln(70, 'Submission ID: 9c0a8941-682f-48...')]
     rows = [(T0 + 60, T0 + 70, 92.10, 'c1'), (T0 + 1700, T0 + 1800, 92.4759, 'c_best'),
             (T0 + 41.5 * 60, T0 + 44 * 60, 92.30, 'c2'), (T0 + 45 * 60, T0 + 47 * 60, 92.3780, 'c3'),
             (T0 + 50 * 60, T0 + 52 * 60, 92.4759 + late_gain, 'c_late'), (T0 + 61 * 60, T0 + 62 * 60, 92.4759, 'c_home')]
@@ -62,8 +63,18 @@ def test_mechanics_measure_a_restarted_search_against_the_best_anywhere_in_the_r
     seg3.append(_ln(45, PT.NEWBEST_LINE.format(n=1, score=92.3780, gain_parent=-0.022, parent=92.40, gain_round=-0.0979,
                                                round_best=92.4759)))
     r3 = PT.mechanics(cap3, seg3, rows3)['restarts'][0]
-    assert r3['search_best'] == 92.378 and r3['gain_over_round_best'] == -0.0979 and r3['new_bests'] == 1
+    assert r3['search_best'] == 92.378 and abs(r3['gain_over_round_best'] + 0.0979) < 1e-9 and r3['new_bests'] == 1
     assert r3['measured_by'].startswith('the miner log')
+    # two successive +0.004 records: the protocol's gain is best minus the round best at the START (+0.008)
+    cap4, seg4, rows4 = _round()
+    seg4 += [_ln(45, PT.NEWBEST_LINE.format(n=1, score=92.4799, gain_parent=0.08, parent=92.40, gain_round=0.004,
+                                            round_best=92.4759)),
+             _ln(48, PT.NEWBEST_LINE.format(n=1, score=92.4839, gain_parent=0.084, parent=92.40, gain_round=0.004,
+                                            round_best=92.4799))]
+    r4 = PT.mechanics(cap4, seg4, rows4)['restarts'][0]
+    assert abs(r4['gain_over_round_best'] - 0.008) < 1e-9 and abs(r4['max_step_over_round_best'] - 0.004) < 1e-9
+    m = PT.mechanics(*_round())
+    assert m['complete'] and not m['attribution_exact'] and 'APPROXIMATE' in m['restarts'][0]['attribution']
     cap2, seg2, rows2 = _round(final_cfg='c_late', final_local=92.4859, late_gain=0.01)
     r1b = PT.mechanics(cap2, seg2, rows2)['restarts'][0]
     assert abs(r1b['gain_over_round_best'] - 0.01) < 1e-9 and r1b['produced_final'] and r1b['minutes_to_record'] == 11.0
@@ -88,7 +99,7 @@ def _trial(n, margin=-0.05):
 def _mech(n, minute=45, gain=0.0, final_cfg_late=False, final_local=92.4759, rb=92.4759):
     out = {}
     for i in range(n):
-        out[f'k{i}'] = {'round': f'r{i}', 'final_local': final_local, 'local_at_minute': {},
+        out[f'k{i}'] = {'round': f'r{i}', 'final_local': final_local, 'local_at_minute': {}, 'complete': True,
                         'restarts': [{'n': 1, 'home': False, 'minute': minute, 'round_best_at_start': rb,
                                       'gain_over_round_best': gain, 'produced_final': final_cfg_late, 'carry': None,
                                       'minutes_to_record': None, 'left_min': 72 - minute}]}
@@ -110,6 +121,34 @@ def test_the_restart_timing_conditions_are_judged_as_approved():
     assert ev['verdict'] == 'ROLLBACK' and [c['id'] for c in ev['conditions'] if c['holds']] == ['c']
     ev = PT.evaluate(rec, _trial(3), {})                                       # mechanics not computed yet
     assert ev['verdict'] is None
+    m = _mech(8, gain=0.0)                                                     # one round's evidence is incomplete:
+    m['k3'].update(complete=False, missing=['the log segment does not reach the round end (truncated)'])
+    ev = PT.evaluate(rec, _trial(8), m)                                        # never a passed check
+    a = next(c for c in ev['conditions'] if c['id'] == 'a')
+    assert ev['verdict'] is None and a['holds'] is None and a['detail'].startswith('UNKNOWN')
+
+
+def test_an_incomplete_round_is_reported_and_engine_search_ids_win_over_the_window():
+    cap, seg, rows = _round()
+    m = PT.mechanics(cap, seg[:-1], rows)                                      # no round end in the segment
+    assert not m['complete'] and 'truncated' in m['missing'][0]
+    cap2 = dict(cap, live={'posted': {'final': {}}})
+    assert 'the final pick is unknown' in PT.mechanics(cap2, seg, rows)['missing']
+    rows_ids = [r + ((1 if r[0] >= T0 + 41 * 60 and r[0] < T0 + 60 * 60 else 2 if r[0] >= T0 + 60 * 60 else 0),)
+                for r in rows]
+    rows_ids[4] = rows_ids[4][:4] + (0,)                                       # the engine: c_late was search #0's
+    r1 = PT.mechanics(cap, seg, rows_ids)['restarts'][0]
+    assert r1['attribution'].startswith('the engine') and abs(r1['search_best'] - 92.378) < 1e-9
+
+
+def test_identity_diff_names_what_differs():
+    exp = {'commit_prefix': '2c12fd7', 'diff_files': [], 'settings': {'A': '1', 'B': '2'}, 'scorer_blobs': {'s': 1},
+           'recovery_switches': {'T': '1'}}
+    same = {'commit': '2c12fd7abc', 'diff_files': [], 'settings': {'A': '1', 'B': '2'}, 'scorer_blobs': {'s': 1},
+            'recovery_switches': {'T': '1'}}
+    assert PT.identity_diff(exp, same) == []
+    d = PT.identity_diff(exp, dict(same, commit='e790451', settings={'A': '1', 'B': '3', 'C': '1'}))
+    assert d[0].startswith('commit') and 'B=' in d[1] and 'C=' in d[1]
 
 
 def test_the_carry_conditions_use_the_gain_over_the_round_best():

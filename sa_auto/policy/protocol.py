@@ -35,7 +35,8 @@ TRIAL_RULE = ('the first N rounds that start after the load\'s restart, ran the 
               'scores')
 BASE_RULE = ('the last scored rounds before the freeze whose live policy version (loaded commit + search switches) is '
              'the incumbent\'s')
-KEEP_RULE = 'none of reject_if holds once the trial\'s N rounds are scored'
+KEEP_RULE = ('none of reject_if holds once the trial\'s N rounds are scored -- KEEP means NOT REJECTED by the protocol, '
+             'not a demonstrated score gain')
 ABORTS = [{'kind': 'missed_submission', 'now': True}, {'kind': 'stalled', 'now': True},
           {'kind': 'crash', 'now': True}, {'kind': 'crash_loop', 'now': True}, {'kind': 'not_scored', 'now': False}]
 
@@ -143,6 +144,51 @@ def baseline(version, n=BASE_N):
             'worst_margin': min(m) if m else None, 'wins': sum(1 for r in rows if r['outcome'] == 'win')}
 
 
+# ---- the trial's full identity (Boris 2026-12-03 review: "Bind every trial round to the expected full effective policy
+# and relevant versions; otherwise mark it confounded") -----------------------------------------------------------------
+IDENTITY_FIELDS = ('commit', 'diff_files', 'settings', 'scorer_blobs', 'recovery_switches')
+
+
+def identity_of(start):
+    """A round's full effective policy from its manifest start.json: the loaded commit, uncommitted files, EVERY setting,
+    the scorer blobs, the recovery switches (the search-space hash is per round -- its region -- and stays out)."""
+    c = start.get('code') or {}
+    return {'commit': c.get('loaded_commit'), 'diff_files': sorted(c.get('diff_files') or []),
+            'settings': dict(start.get('settings') or {}), 'scorer_blobs': c.get('scorer_blobs'),
+            'recovery_switches': (start.get('recovery') or {}).get('switches')}
+
+
+def expected_identity(rec):
+    """The trial's expected identity: the incumbent's (the manifest the record names) with the bundle's settings, at
+    the bundle's commit. None when that manifest is gone."""
+    md = Path(CP.MANIFESTS) / str((rec.get('incumbent') or {}).get('seen_in') or '')
+    try:
+        start = json.loads((md / 'start.json').read_text())
+    except (OSError, ValueError):
+        return None
+    ident = identity_of(start)
+    ident['settings'].update({k: str(v) for k, v in ((rec.get('change') or {}).get('env') or {}).items()})
+    ident['commit_prefix'] = str((rec.get('change') or {}).get('to_commit') or '')
+    return ident
+
+
+def identity_diff(expected, got):
+    """[what differs] between the expected identity and a round's (empty: the round ran exactly the trial)."""
+    out = []
+    cp = expected.get('commit_prefix') or ''
+    if not str(got.get('commit') or '').startswith(cp) or not got.get('commit'):
+        out.append(f'commit {str(got.get("commit"))[:10]} is not {cp}')
+    for k in ('diff_files', 'scorer_blobs', 'recovery_switches'):
+        if expected.get(k) != got.get(k):
+            out.append(f'{k} differ')
+    es, gs = expected.get('settings') or {}, got.get('settings') or {}
+    sd = sorted(k for k in set(es) | set(gs) if str(es.get(k)) != str(gs.get(k)))
+    if sd:
+        out.append('settings differ: ' + ', '.join(f'{k}={gs.get(k)!r} (expected {es.get(k)!r})' for k in sd[:6])
+                   + (f' and {len(sd) - 6} more' if len(sd) > 6 else ''))
+    return out
+
+
 def trial_protocol_of(s):
     """(the proposal's machine-readable trial protocol, where it came from) or (None, why)."""
     p = s.get('proposal') or {}
@@ -214,7 +260,8 @@ R_NEWBEST = re.compile(r'\[v2-restart\] search #(\d+) new best ([\d.]+): ([+-][\
 
 
 def done_rows(round_key, smac3=None):
-    """[(start_ts, finish_ts, score, config_id)] of the round's scored evaluations."""
+    """[(start_ts, finish_ts, score, config_id, search id or None)] of the round's scored evaluations; the search id is
+    the engine's own (a row's `search`, the search that dispatched it) when the code records it."""
     path = Path(smac3 or CP.SMAC3) / round_key / 'trials.jsonl'
     out = []
     with open(path, 'rb') as f:
@@ -229,8 +276,11 @@ def done_rows(round_key, smac3=None):
             if sc is None or e.get('failed') or e.get('status') not in (None, 'SUCCESS'):
                 continue
             out.append((float(e.get('start_ts') or e.get('finish_ts') or 0), float(e.get('finish_ts') or 0), float(sc),
-                        e.get('config_id')))
+                        e.get('config_id'), e.get('search')))
     return out
+
+
+R_ROUND_END = re.compile(r'Submission ID:|\[early-submit\] round end')
 
 
 def mechanics(cap, seg_lines, rows):
@@ -238,6 +288,7 @@ def mechanics(cap, seg_lines, rows):
     gains over its parent (the stalled search's best) and over the round best, the minutes to pass the round best, the
     carry; the final pick and the round best at each restart."""
     t0 = CP.t_of(cap['round_id'])
+    rows = [tuple(r) + (None,) * (5 - len(r)) for r in rows]
     rs, logged = [], {}
     for ln in seg_lines:
         m = R_NEWBEST.search(ln)
@@ -284,26 +335,53 @@ def mechanics(cap, seg_lines, rows):
     for x in rows:
         if x[3] not in first_seen or x[0] < first_seen[x[3]]:
             first_seen[x[3]] = x[0]
+    by_id = any(x[4] is not None for x in rows)       # the engine's own search ids: exact attribution
     for i, r in enumerate(rs):
         end = rs[i + 1]['ts'] if i + 1 < len(rs) else math.inf
-        own = [x for x in rows if r['ts'] <= first_seen.get(x[3], x[0]) < end]
+        if by_id:
+            own = [x for x in rows if x[4] is not None and int(x[4]) == r['n']]
+        else:                                         # dispatched in the window: in-flight work of the previous
+            own = [x for x in rows if r['ts'] <= first_seen.get(x[3], x[0]) < end]   # search started before it
         rb = best_before(r['ts'])
         sb = max((x[2] for x in own), default=None)
         first = min((x[1] for x in own if rb is not None and x[2] > rb), default=None)
+        fin = (int(frow[4]) == r['n']) if (by_id and frow and frow[4] is not None) else \
+            bool(frow and r['ts'] <= first_seen.get(frow[3], frow[0]) < end)
         r.update(round_best_at_start=rb, search_best=sb,
                  gain_over_round_best=(sb - rb) if sb is not None and rb is not None else None,
                  gain_over_parent=(sb - r['parent_best']) if sb is not None and r['parent_best'] is not None else None,
                  minutes_to_record=((first - r['ts']) / 60.0) if first else None,
-                 left_min=72.0 - r['minute'] if r['minute'] is not None else None,
-                 produced_final=bool(frow and r['ts'] <= frow[0] < end), measured_by='the trial store (time window)')
+                 left_min=72.0 - r['minute'] if r['minute'] is not None else None, produced_final=fin,
+                 attribution=('the engine\'s search ids' if by_id else
+                              'dispatch-time window (APPROXIMATE: this round\'s rows carry no search id)'))
         lg = logged.get(r['n'])
-        if lg:                                        # the miner's own record of its search wins over the window
-            r.update(search_best=lg['best'], gain_over_parent=lg['gain_parent'], gain_over_round_best=lg['gain_round'],
-                     new_bests=lg['n'], measured_by='the miner log (new-best lines)')
+        if lg:
+            # the miner's own lines: its search's best is exact; the PROTOCOL's gain is that best minus the round's
+            # best when the search started (Boris 2026-12-03: two +0.004 steps are +0.008, not the largest step)
+            r.update(search_best=lg['best'], new_bests=lg['n'],
+                     gain_over_round_best=(lg['best'] - rb) if rb is not None else None,
+                     max_step_over_round_best=lg['gain_round'], max_gain_over_parent=lg['gain_parent'],
+                     gain_over_parent=(lg['best'] - r['parent_best']) if r['parent_best'] is not None else None,
+                     measured_by='the miner log (new-best lines) + the trial store (the round best at the start)')
     curve = dict((m, v) for m, v in (((cap.get('search') or {}).get('curve')) or []))
+    # EVIDENCE COMPLETENESS (Boris 2026-12-03: "Incomplete mechanics can count as a successful check"): a missing piece
+    # makes every mechanism condition UNKNOWN for this round, never a passed check
+    missing = []
+    if not seg_lines:
+        missing.append('no miner-log segment')
+    elif not any(R_ROUND_END.search(ln) for ln in seg_lines):
+        missing.append('the log segment does not reach the round end (truncated)')
+    if not rows:
+        missing.append('no scored rows in the trial store')
+    if not fcfg or final.get('local') is None:
+        missing.append('the final pick is unknown')
+    elif frow is None:
+        missing.append('the final pick is not in the trial store')
     return {'round': cap['round_id'], 'round_key': cap['round_key'], 't0': t0, 'restarts': rs,
             'final_config': fcfg, 'final_local': final.get('local'), 'round_best': run_best[-1] if run_best else None,
-            'local_at_minute': {str(k): v for k, v in curve.items()}, 'computed_at': time.time()}
+            'local_at_minute': {str(k): v for k, v in curve.items()}, 'computed_at': time.time(),
+            'complete': not missing, 'missing': missing, 'attribution_exact': by_id,
+            'evidence': {'segment_lines': len(seg_lines or []), 'rows': len(rows)}}
 
 
 # ---- evaluation ---------------------------------------------------------------------------------------------------
@@ -341,7 +419,10 @@ def _cond(c, trial, mech, base, n_total, complete):
             return True, f'{len(bad)} round(s) at or below the baseline {p["ref"]} {ref:+.4f}: {bad}'
         return (False if complete else None), f'{len(bad)} of {int(p["k"])} needed (baseline {p["ref"]} {ref:+.4f})'
     if any(m is None for m in ms):
-        return None, 'the mechanics of a trial round are not computed yet'
+        return None, 'UNKNOWN: the mechanics of a trial round are not computed yet'
+    bad = [f'{m["round"]}: {"; ".join(m.get("missing") or ["incomplete"])}' for m in ms if not m.get('complete', False)]
+    if bad:
+        return None, 'UNKNOWN: incomplete evidence -- ' + ' | '.join(bad)
     if k == 'late_restart_no_gain':
         a, g = float(p['after_min']), float(p['min_gain'])
         fired = [m for m in ms if any(r['minute'] >= a for r in _stall(m['restarts']))]

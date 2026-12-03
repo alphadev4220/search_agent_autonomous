@@ -39,13 +39,29 @@ def _fake_git(monkeypatch, live='2c12fd7', live_reads=True, ancestor=True):
     monkeypatch.setattr(PR, 'reads_all', lambda commit, env: live_reads if commit == live else True)
     monkeypatch.setattr(PT, 'incumbent', lambda manifest=None: {'version': 'P_inc', 'commit': live,
                                                                 'settings_sha256': 'x', 'switches_sha256': 'y',
-                                                                'seen_in': 'm'})
+                                                                'seen_in': 'inc'})
+    monkeypatch.setattr(CP, 'MANIFESTS', CP.C.ROOT / 'manifests')
+    _manifest('inc', BASE_SETTINGS)
 
 
-def _cap(rid, margin, outcome, switches, version='P_inc'):
+BASE_SETTINGS = {'MINOS_V2_BASE': '1', 'MINOS_TRIM_X': '1'}
+
+
+def _manifest(name, settings, commit='2c12fd7aaaaaaaaaa'):
+    md = CP.C.ROOT / 'manifests' / name
+    md.mkdir(parents=True, exist_ok=True)
+    (md / 'start.json').write_text(json.dumps({'code': {'loaded_commit': commit, 'diff_files': [],
+                                                        'scorer_blobs': {'s': '1'}},
+                                               'settings': settings, 'recovery': {'switches': {'T': '1'}}}))
+    return md
+
+
+def _cap(rid, margin, outcome, switches, version='P_inc', settings=None):
     rk = 'round_' + rid.replace(':', '').replace('-', '')[:16]
+    md = _manifest(rk, dict(BASE_SETTINGS, **(settings if settings is not None else switches)))
     CP.write_json_atomic(CP.captures_dir() / f'{rk}.json', {
-        'round_id': rid, 'round_key': rk, 'live': {'policy': {'switches': switches, 'version': version}},
+        'round_id': rid, 'round_key': rk, 'manifest': str(md),
+        'live': {'policy': {'switches': switches, 'version': version}},
         'published': {'state': 'scored', 'margin': margin, 'outcome': outcome, 'ours': {'apollo': {'rank': 3}}}})
 
 
@@ -128,7 +144,7 @@ def test_observe_judges_by_the_record_keep_after_its_rounds_rollback_as_soon_as_
     _cap('2026-12-03T03:42:00+00:00', -0.01, 'loss', on)
     _cap('2026-12-03T04:54:00+00:00', 0.9, 'win', {})                     # not the trial's settings: not counted
     o = PR.observe(s, probe=_Probe())
-    assert o['final'] and o['verdict'] == 'KEEP' and 'no rejection condition' in o['why']
+    assert o['final'] and o['verdict'] == 'KEEP' and 'not rejected' in o['why'] and 'not a demonstrated' in o['meaning']
     # a second trial: condition (a) holds after two bad rounds -- decided at once, not after the third
     s2 = _state(env={'MINOS_V2_OTHER': '2'}, pid='PP_9999999999')
     s2['promotion'] = PR.promote(s2, 'f548de6')
@@ -155,3 +171,22 @@ def test_observe_refuses_a_record_that_is_not_the_one_loaded(home, monkeypatch):
     (d / 'protocol.json').write_text(json.dumps(rec))
     o = PR.observe(s, probe=_Probe())
     assert not o['final'] and o['why'].startswith('PROTOCOL:') and o.get('need_attention')
+
+
+def test_a_trial_round_must_run_the_trials_full_policy_else_it_is_confounded(home, monkeypatch):
+    _fake_git(monkeypatch)
+    _baseline()
+    s = _state()
+    s['promotion'] = PR.promote(s, 'f548de6')
+    d = PR.bundles_dir() / 'PB_0123456789'
+    _load(d, CP.t_of('2026-12-03T00:00:00+00:00'))
+    on = {'MINOS_V2_SEEDGEN_DEV_GEN2': '1'}
+    _cap('2026-12-03T01:18:00+00:00', 0.02, 'win', on)                                     # exactly the trial
+    _cap('2026-12-03T02:30:00+00:00', 0.03, 'win', on, settings=dict(on, MINOS_TRIM_X='0'))  # a recovery switch moved
+    o = PR.observe(s, probe=_Probe())
+    assert [r['round'][:16] for r in o['trial']] == ['2026-12-03T01:18'] and len(o['confounded']) == 1
+    assert 'MINOS_TRIM_X' in o['confounded'][0]['diff'][0] and not o.get('need_undo')
+    for h in (3, 4):
+        _cap(f'2026-12-03T0{h}:42:00+00:00', 0.03, 'win', on, settings=dict(on, MINOS_V2_OTHER='9'))
+    o = PR.observe(s, probe=_Probe())
+    assert o['need_undo'] and not o['undo_now'] and 'confounded: 3' in o['why']

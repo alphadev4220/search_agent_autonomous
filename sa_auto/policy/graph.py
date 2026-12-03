@@ -395,9 +395,17 @@ def build(deps):
             elif s.get('approval') and not s['approval'].get('approved'):
                 why = f'not approved by {s["approval"].get("by")}'
             else:
-                why = f'observed: {(s.get("observation") or {}).get("verdict")}'
+                ob = s.get('observation') or {}
+                why = f'observed: {ob.get("verdict")}' + (f' -- {str(ob.get("why"))[:400]}' if ob.get('why') else '')
         interrupted = (s.get('observation') or {}).get('verdict') == 'INTERRUPTED'
+        obs = s.get('observation') or {}
         rec = {'cycle': s.get('cycle_id'), 'at': clock(), 'why': why,
+               'verdict': obs.get('verdict'),
+               'meaning': ({'KEEP': 'not rejected by its frozen protocol -- NOT a demonstrated score gain',
+                            'ROLLBACK': 'rejected (a protocol condition, an abort, an UNKNOWN or confounding)',
+                            'INTERRUPTED': 'not judged: its settings were changed outside the loop'}
+                           .get(obs.get('verdict'))),
+               'trial_stats': obs.get('trial_stats'), 'baseline_mean': (obs.get('baseline_stats') or {}).get('mean_margin'),
                'kind': ('defect' if (str(why).startswith('DEFECT:') or ': invalid answer' in str(why)
                                       or 'session failed' in str(why) or interrupted) else 'idea'),
                'opportunity': (s.get('diagnosis') or {}).get('opportunity'),

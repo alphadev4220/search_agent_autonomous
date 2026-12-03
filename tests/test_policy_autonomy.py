@@ -111,7 +111,8 @@ def _record(bid, rounds=3, reject_if=None, base=(-0.10, -0.06, -0.04, -0.08), ve
     rows = [{'round': f'2026-12-02T{10 + i:02d}:18:00+00:00', 'round_key': f'round_b{i}', 'margin': m, 'outcome': 'loss'}
             for i, m in enumerate(base)]
     m = [r['margin'] for r in rows]
-    rec = {'protocol_version': 1, 'bundle': bid, 'incumbent': {'version': version},
+    rec = {'protocol_version': 1, 'bundle': bid, 'incumbent': {'version': version, 'seen_in': 'inc'},
+           'change': {'env': {'MINOS_V2_X': '1'}, 'to_commit': 'abc1234'},
            'trial': {'rounds': rounds}, 'keep_if': PT.KEEP_RULE, 'abort_if': PT.ABORTS,
            'baseline': {'rounds': rows, 'n': len(rows), 'mean_margin': sum(m) / len(m),
                         'median_margin': sorted(m)[len(m) // 2], 'worst_margin': min(m), 'wins': 0},
@@ -274,17 +275,29 @@ class ObsProbe:
         return []
 
 
+def _manifest(name, settings):
+    md = CP.C.ROOT / 'manifests' / name
+    md.mkdir(parents=True, exist_ok=True)
+    (md / 'start.json').write_text(json.dumps({'code': {'loaded_commit': 'abc1234ffff', 'diff_files': []},
+                                               'settings': settings}))
+    return md
+
+
 def _cap(rid, margin, outcome, switches, ours=True):
     rk = 'round_' + rid.replace(':', '').replace('-', '')[:16]
     pub = {'state': 'scored', 'ours': {'apollo': {'rank': 3}} if ours else {}}
     if ours:
         pub.update(margin=margin, outcome=outcome)
-    CP.write_json_atomic(CP.captures_dir() / f'{rk}.json', {'round_id': rid, 'round_key': rk,
+    md = _manifest(rk, dict(switches))
+    CP.write_json_atomic(CP.captures_dir() / f'{rk}.json', {'round_id': rid, 'round_key': rk, 'manifest': str(md),
                                                             'live': {'policy': {'switches': switches}},
                                                             'published': pub})
 
 
 def _obs_state(home, bid='PB_1234567890', record=None):
+    import sa_auto.policy.capture as _cp
+    _cp.MANIFESTS = CP.C.ROOT / 'manifests'            # the test home's manifests (restored by the home fixture's paths)
+    _manifest('inc', {})
     d = _bundle_dir(home, bid, record=record)
     return {'promotion': {'bundle_id': d.name, 'dir': str(d), 'loader': str(d / 'load.sh'),
                           'undo': str(d / 'undo.sh'), 'env': {'MINOS_V2_X': '1'}}}, d

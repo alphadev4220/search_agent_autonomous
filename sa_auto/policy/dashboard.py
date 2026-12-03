@@ -486,7 +486,7 @@ def actions(n=10):
 
 def _verdict(why):
     w = str(why or '')
-    for pre, label, tone in (('observed: KEEP', 'Kept', 'good'), ('observed: ROLLBACK', 'Rolled back', 'bad'),
+    for pre, label, tone in (('observed: KEEP', 'Not rejected', 'good'), ('observed: ROLLBACK', 'Rolled back', 'bad'),
                              ('observed: INTERRUPTED', 'Interrupted', 'warn'), ('review: REJECT', 'Rejected', 'bad'),
                              ('review: MORE_EVIDENCE', 'More evidence', 'warn'), ('BUILD:', 'Not buildable', 'bad'),
                              ('DEFECT:', 'Tool defect', 'warn'), ('not approved', 'Not approved', 'warn'),
