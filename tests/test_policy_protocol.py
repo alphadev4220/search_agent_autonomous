@@ -141,6 +141,20 @@ def test_an_incomplete_round_is_reported_and_engine_search_ids_win_over_the_wind
     assert r1['attribution'].startswith('the engine') and abs(r1['search_best'] - 92.378) < 1e-9
 
 
+def test_the_engines_round_line_gives_each_search_its_own_best_and_the_final_configs_search():
+    cap, seg, rows = _round()
+    seg.insert(-1, _ln(69, '[v2-restart] the final pick: c_home 92.4759 of search #2 over the last search\'s best x'))
+    seg.insert(-1, _ln(69, '[v2-restart] round: 3 search(es) -- #0 min 0.0-41.0 best 92.4759, 900 results (smac3 9); '
+                           '#1 min 41.0-60.0 best 92.3780, 256 agent seeds + 224 random, 500 results (polish 5); '
+                           '#2 (home) min 60.0-end best 92.4759, 480 around the round\'s best, 99 results (polish 9); '
+                           'the final config came from search #2'))
+    m = PT.mechanics(cap, seg, rows)
+    r1, home = m['restarts']
+    assert m['engine_searches'] == {0: 92.4759, 1: 92.378, 2: 92.4759} and m['final_search'] == 2
+    assert r1['search_best'] == 92.378 and abs(r1['gain_over_round_best'] + 0.0979) < 1e-9 and not r1['produced_final']
+    assert home['produced_final'] and m['attribution_exact'] and r1['attribution'].startswith('the engine')
+
+
 def test_identity_diff_names_what_differs():
     exp = {'commit_prefix': '2c12fd7', 'diff_files': [], 'settings': {'A': '1', 'B': '2'}, 'scorer_blobs': {'s': 1},
            'recovery_switches': {'T': '1'}}

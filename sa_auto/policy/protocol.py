@@ -281,6 +281,12 @@ def done_rows(round_key, smac3=None):
 
 
 R_ROUND_END = re.compile(r'Submission ID:|\[early-submit\] round end')
+#: the ENGINE's own per-search accounting at the round end (scripts/solver_v2/supply/restart.py:495, on 2c12fd7):
+#: '[v2-restart] round: 4 search(es) -- #0 min 0.0-22.5 best 87.8448, ...; #3 (home) min 58.4-end best 87.9001, ...;
+#: the final config came from search #1' -- each search's own best and the final config's search, exactly
+R_ROUND_LINE = re.compile(r'\[v2-restart\] round: \d+ search\(es\) -- (.*)')
+R_SEARCH_PART = re.compile(r'#(\d+)( \(home\))? min ([\d.]+)-(?:[\d.]+|end) best ([\d.]+)')
+R_FINAL_SEARCH = re.compile(r'the final config came from search #(\d+)')
 
 
 def mechanics(cap, seg_lines, rows):
@@ -289,8 +295,18 @@ def mechanics(cap, seg_lines, rows):
     carry; the final pick and the round best at each restart."""
     t0 = CP.t_of(cap['round_id'])
     rows = [tuple(r) + (None,) * (5 - len(r)) for r in rows]
-    rs, logged = [], {}
+    rs, logged, engine, final_search = [], {}, {}, None
     for ln in seg_lines:
+        m = R_ROUND_LINE.search(ln)
+        if m:
+            for part in m.group(1).split('; #'):
+                mp = R_SEARCH_PART.search('#' + part.lstrip('#'))
+                if mp:
+                    engine[int(mp.group(1))] = float(mp.group(4))
+            mf = R_FINAL_SEARCH.search(ln)
+            if mf:
+                final_search = int(mf.group(1))
+            continue
         m = R_NEWBEST.search(ln)
         if m:
             k = int(m.group(1))
@@ -354,6 +370,14 @@ def mechanics(cap, seg_lines, rows):
                  left_min=72.0 - r['minute'] if r['minute'] is not None else None, produced_final=fin,
                  attribution=('the engine\'s search ids' if by_id else
                               'dispatch-time window (APPROXIMATE: this round\'s rows carry no search id)'))
+        if r['n'] in engine:
+            # the engine's round line: this search's own best and whether it made the final config -- exact
+            eb = engine[r['n']]
+            r.update(search_best=eb, gain_over_round_best=(eb - rb) if rb is not None else None,
+                     gain_over_parent=(eb - r['parent_best']) if r['parent_best'] is not None else None,
+                     attribution='the engine\'s round line (its search bests and the final config\'s search)')
+            if final_search is not None:
+                r['produced_final'] = final_search == r['n']
         lg = logged.get(r['n'])
         if lg:
             # the miner's own lines: its search's best is exact; the PROTOCOL's gain is that best minus the round's
@@ -380,7 +404,8 @@ def mechanics(cap, seg_lines, rows):
     return {'round': cap['round_id'], 'round_key': cap['round_key'], 't0': t0, 'restarts': rs,
             'final_config': fcfg, 'final_local': final.get('local'), 'round_best': run_best[-1] if run_best else None,
             'local_at_minute': {str(k): v for k, v in curve.items()}, 'computed_at': time.time(),
-            'complete': not missing, 'missing': missing, 'attribution_exact': by_id,
+            'complete': not missing, 'missing': missing, 'attribution_exact': by_id or bool(engine),
+            'engine_searches': engine, 'final_search': final_search,
             'evidence': {'segment_lines': len(seg_lines or []), 'rows': len(rows)}}
 
 
