@@ -191,3 +191,20 @@ def test_a_trial_round_must_run_the_trials_full_policy_else_it_is_confounded(hom
         _cap(f'2026-12-03T0{h}:42:00+00:00', 0.03, 'win', on, settings=dict(on, MINOS_V2_OTHER='9'))
     o = PR.observe(s, probe=_Probe())
     assert o['need_undo'] and not o['undo_now'] and 'confounded: 3' in o['why']
+
+
+def test_an_operator_ends_a_loaded_trial_early_and_it_is_no_verdict_on_the_idea(home, monkeypatch):
+    _fake_git(monkeypatch)
+    _baseline()
+    s = _state()
+    s['promotion'] = PR.promote(s, 'f548de6')
+    d = PR.bundles_dir() / 'PB_0123456789'
+    with __import__('pytest').raises(ValueError):
+        PR.end_trial(s, 'Boris', 'end it')                                   # nothing loaded yet
+    _load(d, CP.t_of('2026-12-03T00:00:00+00:00'))
+    PR.end_trial(s, 'Boris', 'end it -- trial the peak portfolio')
+    o = PR.observe(s, probe=_Probe())
+    assert o['need_undo'] and not o['undo_now'] and 'ENDED EARLY by Boris' in o['why']
+    (d / 'undone.json').write_text('{}')
+    o = PR.observe(s, probe=_Probe())
+    assert o['final'] and o['verdict'] == 'ROLLBACK' and o['why'].startswith('ENDED EARLY')

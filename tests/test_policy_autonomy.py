@@ -27,13 +27,15 @@ def test_autonomy_is_off_until_switched_on_and_stop_stops_every_act(home):
     assert not AU.settings()['enabled'] and not AU.settings()['arm']
     AU.set_enabled(True, 'Boris', 'do everything without me')
     s = AU.settings()
-    assert s['enabled'] and all(s[a] for a in AU.ACTS)
+    assert s['enabled'] and all(s[a] for a in AU.ACTS if a != 'map') and not s['map']     # mapping: opt-in
     AU.set_enabled(True, 'Boris', 'no builds', acts=['approve', 'arm', 'undo'])
     assert AU.settings()['arm'] and not AU.settings()['build']
     AU.set_enabled(True, 'Boris', 'hold the loads', acts=['approve', 'undo', 'build'])
     assert not AU.settings()['arm']
-    AU.set_enabled(True, 'Boris', 'lift the hold')                    # no list: every act back on
-    assert all(AU.settings()[a] for a in AU.ACTS)
+    AU.set_enabled(True, 'Boris', 'lift the hold')                    # no list: every act back on (map stays opt-in)
+    assert all(AU.settings()[a] for a in AU.ACTS if a != 'map')
+    AU.set_enabled(True, 'Boris', 'map too', acts=list(AU.ACTS))
+    assert AU.settings()['map']
     PR.stop_path().write_text('stop')
     s = AU.settings()
     assert s['stop'] and not s['enabled'] and not any(s[a] for a in AU.ACTS)

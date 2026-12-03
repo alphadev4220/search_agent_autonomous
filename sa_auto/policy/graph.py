@@ -69,7 +69,7 @@ def ledger(n=40, ideas_only=True):
     except (OSError, ValueError):
         return []
     if ideas_only:
-        rows = [r for r in rows if r.get('kind') != 'defect']
+        rows = [r for r in rows if r.get('kind') not in ('defect', 'ended')]   # neither judged the idea
     return rows[-n:]
 
 
@@ -408,6 +408,7 @@ def build(deps):
                 ob = s.get('observation') or {}
                 why = f'observed: {ob.get("verdict")}' + (f' -- {str(ob.get("why"))[:400]}' if ob.get('why') else '')
         interrupted = (s.get('observation') or {}).get('verdict') == 'INTERRUPTED'
+        ended = 'ENDED EARLY' in str(why)
         obs = s.get('observation') or {}
         rec = {'cycle': s.get('cycle_id'), 'at': clock(), 'why': why,
                'verdict': obs.get('verdict'),
@@ -416,8 +417,9 @@ def build(deps):
                             'INTERRUPTED': 'not judged: its settings were changed outside the loop'}
                            .get(obs.get('verdict'))),
                'trial_stats': obs.get('trial_stats'), 'baseline_mean': (obs.get('baseline_stats') or {}).get('mean_margin'),
-               'kind': ('defect' if (str(why).startswith('DEFECT:') or ': invalid answer' in str(why)
-                                      or 'session failed' in str(why) or interrupted) else 'idea'),
+               'kind': ('ended' if ended else
+                        'defect' if (str(why).startswith('DEFECT:') or ': invalid answer' in str(why)
+                                     or 'session failed' in str(why) or interrupted) else 'idea'),
                'opportunity': (s.get('diagnosis') or {}).get('opportunity'),
                'role': (s.get('proposal') or s.get('diagnosis') or {}).get('role'),
                'change': (s.get('proposal') or {}).get('policy_change'),

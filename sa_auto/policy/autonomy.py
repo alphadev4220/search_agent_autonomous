@@ -57,7 +57,7 @@ def settings():
     on = bool(raw.get('enabled')) and not stop
     out = {'enabled': on, 'stop': stop, 'raw': raw}
     for a in ACTS:
-        out[a] = on and raw.get(a, True) is not False
+        out[a] = on and (raw.get(a, True) is not False if a != 'map' else raw.get('map') is True)   # map: opt-in
     return out
 
 
@@ -65,7 +65,7 @@ def set_enabled(enabled, by, ref, acts=None):
     raw = _json(settings_path(), {}) or {}
     raw.update(enabled=bool(enabled), by=by, ref=ref, at=time.time())
     for a in ACTS:                                    # no list given: every act on (an earlier hold does not linger)
-        raw[a] = (a in acts) if acts is not None else True
+        raw[a] = (a in acts) if acts is not None else (a != 'map' or raw.get('map') is True)
     CP.write_json_atomic(settings_path(), raw)
     journal({'act': 'settings', 'enabled': bool(enabled), 'by': by, 'ref': ref, 'acts': acts})
     return raw

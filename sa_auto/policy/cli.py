@@ -186,6 +186,10 @@ def main(argv=None):
     au.add_argument('--by')
     au.add_argument('--ref')
     au.add_argument('--acts', help='comma list of approve,arm,undo,build (default: all)')
+    et = sub.add_parser('end-trial')
+    et.add_argument('cycle')
+    et.add_argument('--by', required=True)
+    et.add_argument('--ref', required=True)
     rv = sub.add_parser('revise-build')
     rv.add_argument('cycle')
     rv.add_argument('--why', required=True, help='the requirement the builder adds to its build')
@@ -217,6 +221,13 @@ def main(argv=None):
         print('STOP removed')
         return 0
     loop = real_loop()
+    if args.cmd == 'end-trial':
+        from . import promote as PR
+        vals, _n, _i = loop.state(args.cycle)
+        rb = PR.end_trial(vals, args.by, args.ref)
+        AU.journal({'act': 'end-trial', 'cycle': args.cycle, 'by': args.by, 'ref': args.ref})
+        print(json.dumps(rb, default=str, indent=1))
+        return 0
     if args.cmd == 'revise-build':
         from .build import Builder
         from .cbudget import CBudget

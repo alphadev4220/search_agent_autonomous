@@ -444,6 +444,8 @@ def _act_text(e):
         return f'Build of {cy} committed ({str(e.get("commit"))[:7]}): full suite running on C', 'info'
     if a == 'build-registered':
         return f'Build of {cy} passed {e.get("tests")} tests: C smoke run next', 'good'
+    if a == 'end-trial':
+        return f'Trial {cy} ended early by {e.get("by")}: {_short(e.get("ref"), 100)}', 'warn'
     if a == 'build-revise':
         return f'Build of {cy} revised: {_short(e.get("why"), 120)}', 'info'
     if a == 'build-failed':
@@ -486,6 +488,8 @@ def actions(n=10):
 
 def _verdict(why):
     w = str(why or '')
+    if 'ENDED EARLY' in w:
+        return 'Ended early', 'warn'
     for pre, label, tone in (('observed: KEEP', 'Not rejected', 'good'), ('observed: ROLLBACK', 'Rolled back', 'bad'),
                              ('observed: INTERRUPTED', 'Interrupted', 'warn'), ('review: REJECT', 'Rejected', 'bad'),
                              ('review: MORE_EVIDENCE', 'More evidence', 'warn'), ('BUILD:', 'Not buildable', 'bad'),

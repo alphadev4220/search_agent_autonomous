@@ -413,6 +413,22 @@ def _mechanics(d, caps_after, rs, probe, now):
     return out
 
 
+def end_trial(s, by, ref, now=None):
+    """An operator ends a loaded trial early (Boris 2026-12-03 "end it", to trial the peak portfolio): the decision is
+    written as the trial's rollback -- the autonomy arms undo.sh for the round in progress (after its submission), and
+    the cycle closes as ENDED EARLY, no verdict on the idea."""
+    b = (s or {}).get('promotion') or {}
+    d = Path(b.get('dir') or '')
+    if not (d / 'loaded.json').exists():
+        raise ValueError('no loaded trial to end')
+    if (d / 'rollback.json').exists() or (d / 'undone.json').exists():
+        raise ValueError('its rollback is decided already')
+    rb = {'ts': time.time() if now is None else float(now), 'why': f'ENDED EARLY by {by}: {ref}', 'trips': [],
+          'now': False, 'ended': {'by': by, 'ref': ref}}
+    CP.write_json_atomic(d / 'rollback.json', rb)
+    return rb
+
+
 def observe(s, n_trial=None, n_base=None, probe=None, now=None):
     """The trial judged by ITS protocol record (protocol.json, the hash the loader loaded): its N rounds, its frozen
     baseline, its rejection conditions; the operational aborts undo at once. n_trial / n_base are not used (the record
