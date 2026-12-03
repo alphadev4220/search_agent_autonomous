@@ -64,9 +64,8 @@ def settings():
 def set_enabled(enabled, by, ref, acts=None):
     raw = _json(settings_path(), {}) or {}
     raw.update(enabled=bool(enabled), by=by, ref=ref, at=time.time())
-    for a in ACTS:
-        if acts is not None:
-            raw[a] = a in acts
+    for a in ACTS:                                    # no list given: every act on (an earlier hold does not linger)
+        raw[a] = (a in acts) if acts is not None else True
     CP.write_json_atomic(settings_path(), raw)
     journal({'act': 'settings', 'enabled': bool(enabled), 'by': by, 'ref': ref, 'acts': acts})
     return raw
