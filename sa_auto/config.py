@@ -66,6 +66,10 @@ MODEL_POLICY = {
                 'uses': 'policy loop: one versioned policy change, its mechanism, budget and rejection result'},
     'policy_review': {'model': 'claude-opus-5-5', 'effort': 'high',
                       'uses': 'policy loop: independent review of a proposal and its C evidence'},
+    # THE POLICY LOOP'S BUILDER (Boris 2026-12-03 "I want the langgraph agent do everything without me"): a code proposal
+    # implemented in a scratch worktree (edit tools only), tested on C by code before anything runs it
+    'build': {'model': 'claude-opus-5-5', 'effort': 'high',
+              'uses': 'policy loop: implement one code proposal behind default-off switches in a scratch worktree'},
 }
 #: sessions per experiment per kind: a model is consulted per experiment step, never per configuration
 MAX_SESSIONS_PER_EXPERIMENT_KIND = 1

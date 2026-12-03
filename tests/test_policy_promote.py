@@ -21,6 +21,8 @@ def _fake_git(monkeypatch, live='2c12fd7', live_reads=True, ancestor=True):
     def git(*args):
         if args[:2] == ('rev-parse', '--short'):
             return 0, live
+        if args[:2] == ('rev-parse', '--abbrev-ref'):
+            return 0, 'truth-indel-hom-floor'
         if args[0] == 'merge-base':
             return (0 if ancestor else 1), ''
         return 0, ''
@@ -52,6 +54,19 @@ def test_a_change_the_live_code_cannot_read_takes_the_replay_trees_fast_forward(
     assert 'code change' in PR.promote(_state(kind='code'), 'f548de6')['wait']
 
 
+class _Probe:
+    """No live reads in a test: every round submitted, the miner online, the bundle's settings in .env."""
+
+    def rounds(self):
+        return None
+
+    def pm2(self):
+        return {'status': 'unknown'}
+
+    def env(self, keys):
+        return None
+
+
 def _cap(rid, margin, outcome, switches):
     rk = 'round_' + rid.replace(':', '').replace('-', '')[:16]
     CP.write_json_atomic(CP.captures_dir() / f'{rk}.json', {
@@ -63,7 +78,7 @@ def test_observe_waits_for_the_load_then_keeps_or_rolls_back_on_wins_then_mean_m
     _fake_git(monkeypatch)
     s = _state()
     s['promotion'] = PR.promote(s, 'f548de6')
-    assert PR.observe(s)['final'] is False and 'arm' in PR.observe(s)['why']
+    assert PR.observe(s, probe=_Probe())['final'] is False and 'armed' in PR.observe(s, probe=_Probe())['why']
     t_load = CP.t_of('2026-12-03T00:00:00+00:00')
     (PR.bundles_dir() / 'PB_0123456789' / 'loaded.json').write_text(json.dumps({'ts': t_load}))
     on, off = {'MINOS_V2_SEEDGEN_DEV_GEN2': '1'}, {}
@@ -71,12 +86,12 @@ def test_observe_waits_for_the_load_then_keeps_or_rolls_back_on_wins_then_mean_m
         _cap(f'2026-12-02T{10 + h:02d}:18:00+00:00', -0.05, 'loss', off)
     for h in range(3):
         _cap(f'2026-12-03T{1 + h:02d}:18:00+00:00', 0.02, 'win', on)
-    o = PR.observe(s, n_trial=6, n_base=6)
+    o = PR.observe(s, n_trial=6, n_base=6, probe=_Probe())
     assert o['final'] is False and o['why'] == '3 of 6 trial rounds scored' and o['baseline_stats']['n'] == 6
     for h in range(3):
         _cap(f'2026-12-03T{5 + h:02d}:18:00+00:00', -0.01, 'loss', on)
     _cap('2026-12-03T09:18:00+00:00', 0.5, 'win', off)                        # not the trial's settings: not counted
-    o = PR.observe(s, n_trial=6, n_base=6)
+    o = PR.observe(s, n_trial=6, n_base=6, probe=_Probe())
     assert o['final'] and o['verdict'] == 'KEEP' and o['trial_stats']['wins'] == 3 and o['undo'] is None
     s2 = _state(env={'MINOS_V2_OTHER': '2'})
     s2['proposal']['proposal_id'] = 'PP_9999999999'
@@ -84,5 +99,8 @@ def test_observe_waits_for_the_load_then_keeps_or_rolls_back_on_wins_then_mean_m
     (PR.bundles_dir() / 'PB_9999999999' / 'loaded.json').write_text(json.dumps({'ts': t_load}))
     for h in range(6):
         _cap(f'2026-12-04T{1 + h:02d}:18:00+00:00', -0.2, 'loss', {'MINOS_V2_OTHER': '2'})
-    o2 = PR.observe(s2, n_trial=6, n_base=6)
-    assert o2['final'] and o2['verdict'] == 'ROLLBACK' and o2['undo'].endswith('undo.sh')
+    o2 = PR.observe(s2, n_trial=6, n_base=6, probe=_Probe(), now=CP.t_of('2026-12-04T07:00:00+00:00'))
+    assert not o2['final'] and o2['verdict'] == 'ROLLBACK' and o2['need_undo'] and o2['undo'].endswith('undo.sh')
+    (PR.bundles_dir() / 'PB_9999999999' / 'undone.json').write_text('{}')
+    o3 = PR.observe(s2, n_trial=6, n_base=6, probe=_Probe())
+    assert o3['final'] and o3['verdict'] == 'ROLLBACK' and o3['why'].startswith('tripwire: ')

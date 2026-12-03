@@ -6,6 +6,13 @@
   python -m sa_auto.policy.cli show <cycle>                         one cycle's state (diagnosis, proposal, C plan, ...)
   python -m sa_auto.policy.cli approve <cycle> --by NAME --ref "their words"     answer a pending approval: yes
   python -m sa_auto.policy.cli reject  <cycle> --by NAME --ref "their words"     answer a pending approval: no
+  python -m sa_auto.policy.cli autonomy on|off|status [--by NAME --ref "their words"]   the agent acts without an operator
+  python -m sa_auto.policy.cli stop --why "..."  /  resume --by NAME --ref "..."   the kill switch (policy/STOP)
+
+AUTONOMY (Boris 2026-12-03 "I want the langgraph agent do everything without me"; autonomy.py, build.py): when on,
+every tick also approves an ADVANCE review (one live trial at a time), arms the bundle's loader for the round in
+progress, arms its undo on a ROLLBACK or a tripwire, and builds a code proposal (a builder session in a scratch
+worktree, the full suite on C). policy/STOP stops all of it, armed scripts included.
 
 ONE CYCLE AT A TIME before its approval (diagnose, propose, run on C, review): the model sessions and the C comparisons
 are the scarce resources (the governor's 30 sessions a day, one C experiment at a time). Every revealed round is still
@@ -68,7 +75,7 @@ def pre_approval(vals, ints):
     return not vals.get('closed') and not ints and not vals.get('approval')
 
 
-def tick(loop, since=DEFAULT_SINCE, max_captures=4, log=print):
+def tick(loop, since=DEFAULT_SINCE, max_captures=4, log=print, autonomy=None):
     out = {'captured': [], 'advanced': {}, 'started': None}
     # 1. captures: the newest frozen rounds first, each until its published scores are in
     have = {}
@@ -99,6 +106,12 @@ def tick(loop, since=DEFAULT_SINCE, max_captures=4, log=print):
         out['advanced'][cid] = {'status': vals.get('status'), 'wait': vals.get('wait'), 'next': nxt,
                                 'approval_pending': bool(ints), 'closed': bool(vals.get('closed'))}
         busy |= pre_approval(vals, ints)
+    # 2b. THE AUTONOMY: the operator's acts (approve, arm, undo, build), each under its guards
+    if autonomy is not None:
+        try:
+            out['autonomy'] = autonomy(loop, reg)
+        except Exception as e:  # noqa: BLE001 -- never stops the loop's own steps
+            out['autonomy'] = {'error': f'{type(e).__name__}: {e}'}
     # 3. the next cycle, when none is before its approval
     if not busy:
         used = {r for c in reg.values() if not c.get('defect') for r in c.get('rounds') or ()}
@@ -161,10 +174,44 @@ def main(argv=None):
         a.add_argument('cycle')
         a.add_argument('--by', required=True)
         a.add_argument('--ref', required=True)
+    au = sub.add_parser('autonomy')
+    au.add_argument('mode', choices=('on', 'off', 'status'))
+    au.add_argument('--by')
+    au.add_argument('--ref')
+    au.add_argument('--acts', help='comma list of approve,arm,undo,build (default: all)')
+    sp = sub.add_parser('stop')
+    sp.add_argument('--why', required=True)
+    rs = sub.add_parser('resume')
+    rs.add_argument('--by', required=True)
+    rs.add_argument('--ref', required=True)
     args = ap.parse_args(argv)
+    from . import autonomy as AU
+    if args.cmd == 'autonomy':
+        if args.mode != 'status':
+            if not args.by or not args.ref:
+                ap.error('autonomy on/off needs --by and --ref')
+            acts = [x.strip() for x in args.acts.split(',')] if args.acts else None
+            AU.set_enabled(args.mode == 'on', args.by, args.ref, acts)
+        print(json.dumps({k: v for k, v in AU.view().items() if k != 'bundles'}, default=str, indent=1))
+        return 0
+    if args.cmd == 'stop':
+        from . import promote as PR
+        PR.stop_path().write_text(json.dumps({'why': args.why, 'at': time.time()}) + '\n')
+        AU.journal({'act': 'STOP', 'why': args.why})
+        print(f'{PR.stop_path()} written: no autonomous act; armed load.sh / undo.sh abort before touching anything')
+        return 0
+    if args.cmd == 'resume':
+        from . import promote as PR
+        PR.stop_path().unlink(missing_ok=True)
+        AU.journal({'act': 'resume', 'by': args.by, 'ref': args.ref})
+        print('STOP removed')
+        return 0
     loop = real_loop()
     if args.cmd == 'tick':
-        tick(loop, since=args.since, max_captures=args.captures)
+        from .build import Builder
+        builder = Builder(loop.deps.sessions)
+        tick(loop, since=args.since, max_captures=args.captures,
+             autonomy=lambda lp, reg: AU.run(lp, reg, builder=builder))
     elif args.cmd == 'status':
         for cid in sorted(registry()):
             vals, nxt, ints = loop.state(cid)

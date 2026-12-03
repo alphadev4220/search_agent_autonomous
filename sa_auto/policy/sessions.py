@@ -10,9 +10,14 @@ import uuid
 from .. import config as C
 from .. import review as RV
 
-ANSWER = {'diagnose': 'diagnosis.json', 'propose': 'proposal.json', 'policy_review': 'policy_review.json'}
-AGENTS = {'diagnose': 'policy-diagnoser', 'propose': 'policy-proposer', 'policy_review': 'policy-reviewer'}
-ROLE = {'diagnose': 'DIAGNOSER', 'propose': 'PROPOSER', 'policy_review': 'independent REVIEWER'}
+ANSWER = {'diagnose': 'diagnosis.json', 'propose': 'proposal.json', 'policy_review': 'policy_review.json',
+          'build': 'build.json'}
+AGENTS = {'diagnose': 'policy-diagnoser', 'propose': 'policy-proposer', 'policy_review': 'policy-reviewer',
+          'build': 'policy-builder'}
+ROLE = {'diagnose': 'DIAGNOSER', 'propose': 'PROPOSER', 'policy_review': 'independent REVIEWER', 'build': 'BUILDER'}
+#: the builder's session: edit tools in ONE scratch worktree (its working directory; acceptEdits lets it write there and
+#: in its packet folder, nowhere else), no shell, a longer clock
+BUILD_TIMEOUT_S = 3600
 #: what the sessions may READ besides sa_auto's own folder (the agents have Read / Grep / Glob only -- no write tool):
 #: the miner's code, the trial stores, the recovered and published keys, the improvement daemon's round records
 READ_DIRS = ('/mnt/work/minos_subnet', '/mnt/work/minos/smac3', '/mnt/work/minos/truth', '/mnt/work/minos/reveals',
@@ -70,19 +75,30 @@ class PolicySessions(RV.Sessions):
             return {'state': 'refused', 'why': why}
         sid = str(uuid.uuid4())
         log = d / f'{kind}_session.jsonl'
-        prompt = (f'You are the {ROLE[kind]} of policy-loop cycle {exp_id} ({kind}). Read {pk}. Answer with ONE JSON '
-                  'object as your final message, in the form your definition gives. Read only: never edit, deploy or '
-                  'restart anything.')
-        argv = ['timeout', str(self.timeout_s), self.claude_bin, '-p', '--agent', self.agents[kind],
-                '--add-dir', *READ_DIRS,
-                '--model', pol['model'], '--effort', pol['effort'], '--session-id', sid,
-                '--output-format', 'stream-json', '--verbose', prompt]
+        cwd = str(C.ROOT)
+        if kind == 'build':
+            cwd = packet['worktree']
+            prompt = (f'You are the BUILDER of policy-loop cycle {exp_id}. Read {pk}. Implement the change in your working '
+                      f'directory {cwd} only (a scratch worktree), as your definition says, and answer with ONE JSON '
+                      'object as your final message. Never deploy, restart or run anything.')
+            argv = ['timeout', str(BUILD_TIMEOUT_S), self.claude_bin, '-p', '--agent', self.agents[kind],
+                    '--permission-mode', 'acceptEdits', '--disallowedTools', 'Bash', '--add-dir', str(d),
+                    '--model', pol['model'], '--effort', pol['effort'], '--session-id', sid,
+                    '--output-format', 'stream-json', '--verbose', prompt]
+        else:
+            prompt = (f'You are the {ROLE[kind]} of policy-loop cycle {exp_id} ({kind}). Read {pk}. Answer with ONE JSON '
+                      'object as your final message, in the form your definition gives. Read only: never edit, deploy '
+                      'or restart anything.')
+            argv = ['timeout', str(self.timeout_s), self.claude_bin, '-p', '--agent', self.agents[kind],
+                    '--add-dir', *READ_DIRS,
+                    '--model', pol['model'], '--effort', pol['effort'], '--session-id', sid,
+                    '--output-format', 'stream-json', '--verbose', prompt]
         RV.write_json_atomic(rec_path, {'kind': kind, 'backend': 'claude', 'requested_model': pol['model'],
                                         'requested_effort': pol['effort'], 'session_id': sid, 'started': time.time(),
                                         'log': str(log), 'argv': argv[:-1], 'budget_check': why})
         self.gov.charge_model_start(exp_id, kind, sid)
         with open(log, 'w') as f:
-            self._popen(argv, stdout=f, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, cwd=str(C.ROOT),
+            self._popen(argv, stdout=f, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, cwd=cwd,
                         start_new_session=True)
         return {'state': 'started'}
 

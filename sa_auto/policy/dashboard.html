@@ -146,6 +146,7 @@ button.theme:focus-visible, summary:focus-visible { outline: 2px solid var(--acc
       <section class="panel"><h2>Cycles <span class="count" id="cy-count"></span></h2><div id="cycles"></div></section>
     </div>
     <div class="col">
+      <section class="panel"><h2>Autonomy <span class="count" id="au-count"></span></h2><div id="autonomy"></div></section>
       <section class="panel"><h2>Needs you <span class="count" id="ap-count"></span></h2><div id="approvals"></div></section>
       <section class="panel"><h2>Runs on C <span class="count" id="c-count"></span></h2><div id="replays"></div></section>
       <section class="panel"><h2>Model sessions <span class="count" id="s-count"></span></h2><div id="sessions"></div></section>
@@ -236,11 +237,31 @@ function cycleCard(c) {
   </div>`;
 }
 
+function autonomy(st) {
+  const a = st.autonomy || {};
+  const el = document.getElementById('autonomy');
+  if (a.error) { el.innerHTML = `<div class="empty">${esc(a.error)}</div>`; return; }
+  const state = a.stop ? ['bad', 'STOPPED'] : a.enabled ? ['good', 'ON'] : ['', 'OFF'];
+  document.getElementById('au-count').innerHTML = `<span class="chip ${state[0]}">${state[1]}</span>`;
+  const acts = Object.entries(a.acts || {}).map(([k, v]) => `<span class="chip ${v ? 'accent' : ''}">${esc(k)}</span>`).join(' ');
+  const said = a.stop ? 'policy/STOP exists: no autonomous act, armed scripts abort.'
+    : a.enabled ? 'The agent approves, arms, rolls back and builds by itself.' : 'Off: an operator approves and arms.';
+  const outc = x => x.alive ? 'armed, waiting for its round' : (x.outcome || {}).done ? 'done'
+    : ((x.outcome || {}).abort || ((x.outcome || {}).guards || []).join('; ') || 'ended');
+  const bl = (a.bundles || []).map(b => `<div class="row"><div class="t"><b class="mono">${esc(b.bundle)}</b>${b.loaded ? ' · loaded' : ''}${b.undone ? ' · rolled back' : ''}</div><div class="r">${b.rollback ? '<span class="chip bad">rollback</span>' : ''}</div>`
+    + (b.arms || []).map(x => `<div class="s" style="grid-column:1/-1">${esc(x.kind)} #${x.n} for ${esc(x.target)}${x.now ? ' (at once)' : ''}: ${esc(outc(x))}</div>`).join('') + '</div>').join('');
+  const bu = (st.builds || []).map(b => `<div class="row"><div class="t"><b class="mono">${esc(b.cycle)}</b> · build ${esc(b.stage)}</div><div class="r">attempt ${esc(b.attempt)}${b.commit ? ' · ' + esc(b.commit) : ''}</div><div class="s" style="grid-column:1/-1">${esc(b.last || '')}</div></div>`).join('');
+  const j = (a.journal || []).slice(0, 8).map(x => `<div class="row"><div class="t"><span class="chip">${esc(x.act)}</span> <span class="mono">${esc(x.cycle || x.bundle || '')}</span></div><div class="r">${esc(ago(x.ts))}</div><div class="s" style="grid-column:1/-1">${esc(String(x.why || x.target || x.ref || '').slice(0, 220))}</div></div>`).join('');
+  el.innerHTML = `<div class="s" style="margin-bottom:8px">${esc(said)} ${acts}</div>` + bl + bu + (j || '<div class="empty">No autonomous act yet.</div>');
+}
+
 function approvals(st) {
+  const auto = (st.autonomy || {}).enabled;
   const pend = st.cycles.filter(c => c.approval_pending);
   const loaders = st.cycles.filter(c => c.promotion && !(c.observation || {}).final && !(st.bundles.find(b => b.id === c.promotion.bundle_id) || {}).loaded);
   document.getElementById('ap-count').textContent = pend.length + loaders.length ? `${pend.length + loaders.length}` : '';
   if (!pend.length && !loaders.length) { document.getElementById('approvals').innerHTML = '<div class="empty">Nothing waits for you.</div>'; return; }
+  if (auto) { document.getElementById('approvals').innerHTML = `<div class="empty">${pend.length + loaders.length} item(s): the agent handles them (Autonomy above).</div>`; return; }
   document.getElementById('approvals').innerHTML = pend.map(c => {
     const i = c.interrupt || {};
     return `<div class="row"><div class="t"><b class="mono">${esc(c.id)}</b> · full-fleet trial?</div><div class="r"><span class="chip warn">approve</span></div>
@@ -334,7 +355,7 @@ async function refresh() {
     document.getElementById('cy-count').textContent = `${st.cycles.length} cycle(s)`;
     document.getElementById('cycles').innerHTML = st.cycles.length ? st.cycles.map(cycleCard).join('') : '<div class="empty">No cycle yet: the first starts when a revealed round is scored.</div>';
     document.querySelectorAll('details[data-id]').forEach(d => d.addEventListener('toggle', () => d.open ? openDetails.add(d.dataset.id) : openDetails.delete(d.dataset.id)));
-    approvals(st); replays(st); sessions(st); chart(st.rounds); roundsTable(st.rounds); ledger(st.ledger);
+    autonomy(st); approvals(st); replays(st); sessions(st); chart(st.rounds); roundsTable(st.rounds); ledger(st.ledger);
     const w = document.getElementById('watch');
     w.textContent = (st.watch || []).join('\n') || 'No tick logged yet (the timer writes here).';
   } catch (e) {

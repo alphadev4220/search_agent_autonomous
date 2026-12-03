@@ -307,11 +307,30 @@ def state():
         return _state()
 
 
+def autonomy():
+    from . import autonomy as AU
+    try:
+        return AU.view()
+    except Exception as e:  # noqa: BLE001 -- the page shows the error, never fails on it
+        return {'error': f'{type(e).__name__}: {e}'}
+
+
+def builds():
+    out = []
+    for p in sorted((G.policy_dir() / 'builds').glob('PC_*.json')):
+        b = _json(p, {}) or {}
+        h = b.get('history') or []
+        out.append({'cycle': b.get('cycle'), 'stage': b.get('stage'), 'attempt': b.get('attempt'),
+                    'commit': (b.get('commit') or '')[:10], 'last': (h[-1] or {}).get('event') if h else None,
+                    'errors': len(b.get('errors') or [])})
+    return out
+
+
 def _state():
     sess = sessions()
     return {'now': time.time(), 'timer': timer(), 'budget': budget(sess), 'cycles': cycles(), 'sessions': sess[:30],
             'replays': replays()[:12], 'rounds': rounds(), 'ledger': ledger(), 'bundles': bundles(),
-            'watch': watch_tail()}
+            'watch': watch_tail(), 'autonomy': autonomy(), 'builds': builds()}
 
 
 # ---- the server ------------------------------------------------------------------------------------------------------

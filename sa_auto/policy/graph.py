@@ -10,9 +10,11 @@
 * MODEL STEPS (diagnose, propose, policy_review) are separate sa_auto sessions on the model policy's model, started under
   the governor's model budget; code validates every answer. CODE STEPS (capture, run_c, promote, observe, close) do
   generation, scoring, budgets and dispatch.
-* APPROVAL: only an ADVANCE review reaches `approve`, which interrupts the graph until an operator resumes it with
-  {'approved': bool, 'by': <who>, 'ref': <their words>}. Code never restarts the miner: promotion writes a bundle and its
-  loader, armed by an operator after a submission.
+* APPROVAL: only an ADVANCE review reaches `approve`, which interrupts the graph until it is resumed with
+  {'approved': bool, 'by': <who>, 'ref': <their words>} -- by an operator, or by the AUTONOMY (autonomy.py, Boris
+  2026-12-03 "I want the langgraph agent do everything without me": reviewer and code both ADVANCE, one live trial at a
+  time). Promotion writes a bundle and its loader; the autonomy (or an operator) arms it for a round, and the loader
+  restarts the miner once, after that round's submission, with MINOS_ALLOW_RESUBMIT=0.
 * Failed ideas are written to policy/ledger.jsonl and shown to every later diagnosis and proposal, so the loop moves on.
 """
 import hashlib
@@ -363,9 +365,10 @@ def build(deps):
                 why = f'not approved by {s["approval"].get("by")}'
             else:
                 why = f'observed: {(s.get("observation") or {}).get("verdict")}'
+        interrupted = (s.get('observation') or {}).get('verdict') == 'INTERRUPTED'
         rec = {'cycle': s.get('cycle_id'), 'at': clock(), 'why': why,
                'kind': ('defect' if (str(why).startswith('DEFECT:') or ': invalid answer' in str(why)
-                                      or 'session failed' in str(why)) else 'idea'),
+                                      or 'session failed' in str(why) or interrupted) else 'idea'),
                'opportunity': (s.get('diagnosis') or {}).get('opportunity'),
                'role': (s.get('proposal') or s.get('diagnosis') or {}).get('role'),
                'change': (s.get('proposal') or {}).get('policy_change'),
@@ -489,9 +492,10 @@ class Loop:
         self.app.update_state(self.cfg(cid), upd)
         return self.advance(cid)
 
-    def built(self, cid, commit, tree, switches):
+    def built(self, cid, commit, tree, switches, marker=None):
         """The builder registers a code change: its commit, its replay tree on C and the settings that switch it on
-        (default off, so the incumbent arm runs the same tree unchanged); the cycle's C run and promotion use them."""
+        (default off, so the incumbent arm runs the same tree unchanged); the cycle's C run and promotion use them. A
+        marker (the log line the built code writes when it acts) replaces the proposal's for the smoke run."""
         vals, _nxt, _ints = self.state(cid)
         plan = dict(vals.get('c_plan') or {})
         if not plan or not (plan.get('candidate') or {}).get('code'):
@@ -500,9 +504,24 @@ class Loop:
             raise ValueError('a built code change needs the settings that switch it on')
         plan['candidate'] = dict(plan['candidate'], built_commit=commit, env_change=dict(switches))
         plan['tree'] = tree
+        if marker and plan.get('smoke'):
+            plan['smoke'] = dict(plan['smoke'], marker=marker, marker_from='the builder')
         self.app.update_state(self.cfg(cid), {'c_plan': plan, 'wait': '',
                                               'log': _note(f'built: {commit} ({tree})', self.deps.clock)})
         return self.advance(cid)
+
+    def fail(self, cid, why):
+        """End an open cycle on a failure of its own step (e.g. the change could not be built): the ledger records it
+        as an idea's outcome, not an instrument defect."""
+        vals, _nxt, ints = self.state(cid)
+        if vals.get('closed'):
+            return self.state(cid)
+        self.app.update_state(self.cfg(cid), {'failed': why, 'wait': ''})
+        self.app.invoke(None, self.cfg(cid))
+        vals, nxt, ints = self.state(cid)
+        if not vals.get('closed'):
+            self.app.invoke({'wait': ''}, self.cfg(cid))
+        return self.state(cid)
 
     def reopen(self, cid, why):
         """An operator re-opens a cycle that a TOOL DEFECT closed (not its idea): the closure, the failure and the C
@@ -512,6 +531,20 @@ class Loop:
             raise ValueError(f'{cid} is not closed')
         self.app.update_state(self.cfg(cid), {'closed': None, 'failed': None, 'c_result': None, 'wait': '',
                                               'log': _note(f'reopened: {why}', self.deps.clock)})
+        return self.advance(cid)
+
+    def repromote(self, cid, why):
+        """A bundle not yet loaded is written again (a newer loader template, a live tree that moved): the promotion and
+        observation cleared, the promote step re-run against the live tree as it is now."""
+        from pathlib import Path
+        vals, _nxt, ints = self.state(cid)
+        pr = vals.get('promotion') or {}
+        if vals.get('closed') or ints or not pr:
+            raise ValueError(f'{cid} has no open promotion')
+        if (Path(pr['dir']) / 'loaded.json').exists():
+            raise ValueError(f'{cid}: the bundle {pr.get("bundle_id")} is loaded')
+        self.app.update_state(self.cfg(cid), {'promotion': None, 'observation': None, 'wait': '',
+                                              'log': _note(f're-promote: {why}', self.deps.clock)})
         return self.advance(cid)
 
     def decide(self, cid, approved, by, ref):
