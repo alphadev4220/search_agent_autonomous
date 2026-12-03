@@ -252,8 +252,9 @@ def health(now, au):
 # ---- the live trial ----------------------------------------------------------------------------------------------------
 def trial_view(cid, vals, now):
     pr, obs, p = vals.get('promotion') or {}, vals.get('observation') or {}, vals.get('proposal') or {}
+    n_trial = int(((obs.get('protocol') or {}).get('rounds')) or pr.get('n_trial') or N_TRIAL)   # the frozen record's
     out = {'cycle': cid, 'bundle': pr.get('bundle_id'), 'change': _change_text(p, vals.get('c_plan')),
-           'role': p.get('role'), 'approved_by': (vals.get('approval') or {}).get('by'), 'n_trial': N_TRIAL,
+           'role': p.get('role'), 'approved_by': (vals.get('approval') or {}).get('by'), 'n_trial': n_trial,
            'done': 0, 'tone': 'working'}
     steps = {'Approved': 'done', 'Armed': 'todo', 'Live': 'todo', 'Observed': 'todo', 'Verdict': 'todo'}
     if not pr:
@@ -284,8 +285,8 @@ def trial_view(cid, vals, now):
                    + ('at once.' if last.get('now') else 'right after its submission.'))
         out.update(stage='rolling back', tone='bad', text=f'Rolling back: {_short(rb.get("why"), 200)}.{how}')
     elif loaded:
-        out.update(stage='observing', text=f'Live since {_hm(out["live_since"])}: {n} of {N_TRIAL} trial rounds scored'
-                                           ' — the verdict comes after the sixth.')
+        out.update(stage='observing', text=f'Live since {_hm(out["live_since"])}: {n} of {n_trial} trial rounds scored'
+                                           f' -- the verdict comes after round {n_trial}.')
     else:
         last = loads[-1] if loads else None
         if last and AU.alive(last):
