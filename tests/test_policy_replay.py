@@ -155,13 +155,40 @@ def test_a_smoke_plan_runs_the_candidates_arm_alone_with_its_overrides_and_repor
 
 
 
-def test_an_arm_that_was_never_launched_is_missing_not_died(monkeypatch):
-    monkeypatch.setattr(RP, '_ssh', lambda cmd, timeout=120, inp=None: (0, '\n\n', ''))
+def test_the_arm_status_reads_one_json_line_and_tells_never_launched_from_died(monkeypatch):
+    import subprocess as SP
+    import tempfile
+
+    def run_on(d):
+        """Runs status()'s own remote command locally against a run directory."""
+        def fake(cmd, timeout=120, inp=None):
+            cmd = cmd.replace(f'{RP.RC}/runs/', d + '/')
+            r = SP.run(['bash', '-c', cmd], capture_output=True, text=True)
+            return r.returncode, r.stdout, r.stderr
+        monkeypatch.setattr(RP, '_ssh', fake)
+
+    root = tempfile.mkdtemp()
+    run_on(root)
     assert RP.status('XPOL_never')['state'] == 'missing'
-    monkeypatch.setattr(RP, '_ssh', lambda cmd, timeout=120, inp=None: (0, '{"state": "searching"}\n\n', ''))
+    d = os.path.join(root, 'XPOL_done')
+    os.makedirs(d)
+    with open(os.path.join(d, 'status.json'), 'w') as f:
+        json.dump({'state': 'done', 'evaluations': 1275, 'trace': 'x' * 50}, f, indent=1)   # indented, as the arm writes
+    open(os.path.join(d, 'rc'), 'w').write('0\n')
+    st = RP.status('XPOL_done')
+    assert st['state'] == 'done' and st['evaluations'] == 1275 and st['rc'] == '0' and 'trace' not in st
+    g = os.path.join(root, 'XPOL_gone')
+    os.makedirs(g)
+    with open(os.path.join(g, 'status.json'), 'w') as f:
+        json.dump({'state': 'searching'}, f, indent=1)
+    open(os.path.join(g, 'pid'), 'w').write('999999999')
     assert RP.status('XPOL_gone')['state'] == 'died'
-    monkeypatch.setattr(RP, '_ssh', lambda cmd, timeout=120, inp=None: (0, '{"state": "searching"}\n\nALIVE', ''))
-    assert RP.status('XPOL_live')['state'] == 'searching'
+    a = os.path.join(root, 'XPOL_alive')
+    os.makedirs(a)
+    with open(os.path.join(a, 'status.json'), 'w') as f:
+        json.dump({'state': 'searching'}, f, indent=1)
+    open(os.path.join(a, 'pid'), 'w').write(str(os.getpid()))
+    assert RP.status('XPOL_alive')['state'] == 'searching'
 
 
 

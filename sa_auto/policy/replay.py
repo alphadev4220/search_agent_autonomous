@@ -275,19 +275,29 @@ def launch(name, cdir, chrom, settings, lanes, wall_min, seed, tree):
 
 
 def status(name):
-    rc, out, _ = _ssh(f'cat {RC}/runs/{name}/status.json 2>/dev/null; echo; cat {RC}/runs/{name}/rc 2>/dev/null; '
-                      f'echo; p=$(cat {RC}/runs/{name}/pid 2>/dev/null) && kill -0 $p 2>/dev/null && echo ALIVE')
-    parts = out.split('\n')
-    st = {}
+    """The arm's state on C as one JSON line (status.json is written indented): its state and progress, the wrapper's
+    exit code, whether its process is alive, and whether it ever existed. Not alive and neither done nor failed:
+    'died' when its run directory exists, 'missing' when it was never launched."""
+    d = f'{RC}/runs/{name}'
+    cmd = (f"python3 - {shlex.quote(d)} <<'PYEOF'\n"
+           "import json, os, sys\n"
+           "d = sys.argv[1]\n"
+           "try:\n    out = json.load(open(d + '/status.json'))\nexcept Exception:\n    out = {}\n"
+           "out.pop('trace', None)\n"
+           "try:\n    out['rc'] = open(d + '/rc').read().strip() or None\nexcept Exception:\n    out['rc'] = None\n"
+           "alive = False\n"
+           "try:\n    os.kill(int(open(d + '/pid').read().strip()), 0)\n    alive = True\nexcept Exception:\n    pass\n"
+           "out['alive'] = alive\n"
+           "out['_found'] = os.path.isdir(d)\n"
+           "print(json.dumps(out))\n"
+           "PYEOF")
+    rc, out, _ = _ssh(cmd)
     try:
-        st = json.loads(parts[0]) if parts[0].strip() else {}
-    except ValueError:
-        st = {}
-    alive = 'ALIVE' in out
-    rcv = next((p.strip() for p in parts[1:] if p.strip().isdigit()), None)
-    found = bool(st) or rcv is not None or alive               # an arm that was never launched has none of these
-    st['alive'], st['rc'] = alive, rcv
-    if not alive and st.get('state') not in ('done', 'failed'):
+        st = json.loads(out.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        return {'state': 'unknown', 'why': 'status unreadable', 'alive': False, 'rc': None}
+    found = bool(st.pop('_found', False))
+    if not st.get('alive') and st.get('state') not in ('done', 'failed'):
         st['state'] = 'died' if found else 'missing'
     return st
 
