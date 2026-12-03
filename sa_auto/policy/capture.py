@@ -182,6 +182,36 @@ R_END_CHAMP = re.compile(r'\[early-submit\] round end: the final config \(champi
 R_END_KEEP = re.compile(r'\[early-submit\] round end: keeping ')
 
 
+#: our own round's search story for the diagnoser (Boris 2026-12-03: which of PROPOSE / PICK / CLIMB failed): the lines
+#: that say when searches restart, areas and branch roots are founded, posts go in and the round ends
+STORY = re.compile(r'\[v2-restart\] (search #\d+ .*starts|search #\d+: CARRY|the final pick|round: )|\[v2-br\] b\d+ founded|'
+                   r'\[v2-pol\] area|\[v2\] seedgen: seed phase over|\[early-submit\] (#\d+|round end)|'
+                   r'\[v2-supply\] t=\s*\d+(\.0|\.5)m|\[v2-family\] round:|\[v2-staged\] round:')
+
+
+def log_story(round_id, lines=None, limit=220):
+    """The round's story lines from the miner log (None when the round is no longer in the log's tail)."""
+    from . import livelog
+    try:
+        seg = livelog.segment(str(round_id)[:16], lines)
+    except OSError:
+        return None
+    if not seg:
+        return None
+    out = [ln[11:19] + ' ' + ln[ln.find(']', 30) + 1:].strip()[:400] if '[solve]' in ln[:60] else ln[11:19] + ' ' + ln[33:].strip()[:400]
+           for ln in seg if STORY.search(ln)]
+    ticks = [x for x in out if '[v2-supply] t=' in x][::10]         # the throughput line every ~5 minutes
+    br = [x for x in out if '[v2-br] b' in x]                       # ~200 branch roots a round: the first 8, then counts
+    keep = [x for x in out if '[v2-supply] t=' not in x and '[v2-br] b' not in x]
+    counts = {}
+    for x in br[8:]:
+        counts.setdefault(x[:4] + '0', []).append(x)                 # per 10 minutes of the clock (HH:M0)
+    summ = [f'{k}:00 [v2-br] {len(v)} more branch root(s) founded in these 10 min, best parent '
+            + max((float(m.group(1)) for m in (re.search(r'founded on \w+ ([\d.]+)', y) for y in v) if m), default=0)
+            .__format__('.3f') for k, v in sorted(counts.items())]
+    return sorted(keep + ticks + br[:8] + summ)[:limit]
+
+
 def policy_of(start):
     """The live policy a round manifest's start.json describes; version = the loaded commit + the search switches."""
     settings = start.get('settings') or {}
@@ -321,8 +351,15 @@ def capture(round_id, force=False, get=None, story=True):
     our_subs = {v.get('submission_id'): ('apollo' if k == 'apollo' else 'miracle')
                 for k, v in subs.items() if isinstance(v, dict) and v.get('submission_id')}
     policy = policy_of(start)
+    story = log_story(round_id)
+    if story is None and path.exists():                     # the round left the log's tail: keep the story we had
+        try:
+            story = (json.loads(path.read_text()) or {}).get('log_story')
+        except (OSError, ValueError):
+            story = None
     cap = {
         'round_id': round_id, 'round_key': rk, 'region': start.get('region'), 'donor': start.get('donor'),
+        'log_story': story,
         'captured_at': time.time(), 'manifest': str(md),
         'live': {                                   # what the round knew while it ran
             'policy': policy, 'bounds': start.get('bounds'), 'denominator': start.get('denominator'),

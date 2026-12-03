@@ -134,16 +134,33 @@ class Rig:
         return G.Loop(deps, db=self.home / 'policy' / 'graph.db')
 
 
+@pytest.fixture(autouse=True)
+def _general_flow(monkeypatch):
+    """These tests walk the graph's general flow with settings proposals and screens; production runs code-only and
+    smoke-only (Boris 2026-12-03) -- that rule has its own test below."""
+    monkeypatch.setattr(G, 'CODE_ONLY', False)
+    monkeypatch.setattr(G, 'SCREEN_PHASES', ('opening', 'early'))
+
+
+def test_production_takes_only_search_code_and_smoke_runs(monkeypatch):
+    monkeypatch.setattr(G, 'CODE_ONLY', True)
+    monkeypatch.setattr(G, 'SCREEN_PHASES', ())
+    assert 'settings-only' in G.check_proposal(PROP)
+    code = dict(PROP, policy_change={'type': 'code', 'code': 'a peak portfolio', 'env': {'MINOS_V2_PEAKS': '1'}})
+    assert G.check_proposal(code) is None
+    assert G.check_diagnosis(dict(DIAG, role='area_refinement')).startswith('unknown role')
+
+
 def answer(home, cid, kind, obj):
     d = Path(home) / 'handoffs' / cid
     d.mkdir(parents=True, exist_ok=True)
     (d / ANSWER[kind]).write_text(json.dumps(obj))
 
 
-DIAG = {'opportunity': 'a high-core parent entered at minute 14 and got no descendants', 'role': 'area_refinement',
+DIAG = {'opportunity': 'a high-core parent entered at minute 14 and got no descendants', 'role': 'pick_peak',
         'decision': {'what': 'no follow-ups', 'minute': 14, 'time_left_min': 50}, 'evidence': [{'fact': 'f', 'observed': True}],
         'claim': {'text': 'its children would have won', 'status': 'UNTESTED_CLAIM'}}
-PROP = {'policy_change': {'type': 'env', 'env': {'MINOS_V2_SEEDGEN_DEV_GEN2': '1'}}, 'role': 'area_refinement',
+PROP = {'policy_change': {'type': 'env', 'env': {'MINOS_V2_SEEDGEN_DEV_GEN2': '1'}}, 'role': 'pick_peak',
         'mechanism': 'grandchildren from the best child', 'compute_budget': {'rounds': ['round_a'], 'workers': 20, 'wall_min': 30},
         'reject_if': 'the candidate loses on 2 of 3 rounds', 'expected': '+0.01',
         'trial_protocol': {'rounds': 6, 'reject_if': [{'id': 'b', 'kind': 'mean_margin_below_baseline',
@@ -162,7 +179,7 @@ def test_a_cycle_walks_capture_diagnose_propose_c_review_approval_promote_observ
     assert (home / 'handoffs' / cid / 'diagnose_packet.json').exists()
     answer(home, cid, 'diagnose', DIAG)
     vals, _, _ = lp.advance(cid)
-    assert vals['diagnosis']['role'] == 'area_refinement' and vals['wait'] == 'propose session pending'
+    assert vals['diagnosis']['role'] == 'pick_peak' and vals['wait'] == 'propose session pending'
     pk = json.loads((home / 'handoffs' / cid / 'propose_packet.json').read_text())
     assert pk['diagnosis']['opportunity'] == DIAG['opportunity'] and pk['live_policy']['version'] == 'P_1'
     answer(home, cid, 'propose', PROP)

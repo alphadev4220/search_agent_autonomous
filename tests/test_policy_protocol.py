@@ -302,10 +302,11 @@ def test_a_proposal_without_a_protocol_is_restated_by_its_proposer_before_the_re
         d.mkdir(parents=True, exist_ok=True)
         (d / ANSWER[kind]).write_text(json.dumps(obj))
     lp.start(cid, [rid])
-    answer('diagnose', {'opportunity': 'o', 'role': 'restart_seeding', 'decision': {'minute': 40}, 'evidence': [1],
+    G.CODE_ONLY = False                                 # the general flow; production is code-only
+    answer('diagnose', {'opportunity': 'o', 'role': 'climb_peak', 'decision': {'minute': 40}, 'evidence': [1],
                         'claim': {'text': 't', 'status': 'UNTESTED_CLAIM'}})
     lp.advance(cid)
-    answer('propose', {'policy_change': {'type': 'env', 'env': {'MINOS_V2_A': '1'}}, 'role': 'restart_seeding',
+    answer('propose', {'policy_change': {'type': 'env', 'env': {'MINOS_V2_A': '1'}}, 'role': 'climb_peak',
                        'mechanism': 'm', 'compute_budget': {'rounds': ['round_0123456789abcdef']},
                        'reject_if': 'reject if the mean margin falls 0.05 below the incumbent', 'expected': 'e',
                        'acts_in': {'phase': 'late'}})
@@ -319,6 +320,7 @@ def test_a_proposal_without_a_protocol_is_restated_by_its_proposer_before_the_re
     assert vals['trial_protocol']['rounds'] == 6 and vals['wait'] == 'policy_review session pending'
     rp = json.loads((Path(home) / 'handoffs' / cid / 'policy_review_packet.json').read_text())
     assert rp['trial_protocol']['reject_if'][0]['kind'] == 'mean_margin_below_baseline'
+    G.CODE_ONLY = True
 
 
 def test_a_screen_waits_for_its_rounds_published_key_and_a_smoke_run_does_not(home, monkeypatch):

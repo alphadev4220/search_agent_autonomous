@@ -31,12 +31,17 @@ from langgraph.types import Command, interrupt
 from .. import config as C
 from . import capture as CP
 
-ROLES = ('opening_selection', 'area_refinement', 'restart_seeding')
+#: BORIS'S DESIGN (2026-12-03): each round's BAM has many peaks; the solver must PROPOSE distinct peaks early, PICK the
+#: one that goes highest from a few evaluations, CLIMB it fast -- a cycle names the job that failed and changes the
+#: search CODE for it (the roles before 12-03 stay readable in old cycles)
+ROLES = ('propose_peaks', 'pick_peak', 'climb_peak')
+OLD_ROLES = ('opening_selection', 'area_refinement', 'restart_seeding')
 #: WHEN A MECHANISM ACTS (Boris 2026-12-02 "yes" to routing by it): C is ~4% of the fleet, so only what acts in the round's
 #: first minutes is screened by a scaled comparison on C; a mid / late mechanism gets a short SMOKE run there (does its
 #: code path run and fire, error-free) and the full-fleet trial decides
 PHASES = ('opening', 'early', 'mid', 'late')
-SCREEN_PHASES = ('opening', 'early')
+SCREEN_PHASES = ()            # Boris 2026-12-03: C tests only that a change runs (a smoke run); the live rounds judge it
+CODE_ONLY = True              # Boris 2026-12-03: "we need real updates in our solver itself, not settings"
 SMOKE_WALL_MIN = 15.0
 SCREEN_MAX_ROUNDS = 3
 RECS = ('REJECT', 'MORE_EVIDENCE', 'ADVANCE')            # ordered: a reviewer can lower the code's decision, never raise
@@ -133,6 +138,9 @@ def check_proposal(a):
     ch = a['policy_change']
     if ch.get('type') not in ('env', 'code'):
         return 'policy_change.type is not env / code'
+    if CODE_ONLY and ch['type'] != 'code':
+        return ('a settings-only change: the design asks for a change in how the search works -- search code '
+                '(Boris 2026-12-03)')
     if ch['type'] == 'env':
         env = ch.get('env') or {}
         if not env:
@@ -140,7 +148,7 @@ def check_proposal(a):
         bad = [k for k in env if not str(k).startswith('MINOS_V2_')]
         if bad:
             return f'env change outside MINOS_V2_*: {bad}'
-    elif not ch.get('code'):
+    if ch['type'] == 'code' and not ch.get('code'):
         return 'a code change with no description'
     if a.get('trial_protocol') is not None:
         from . import protocol as PT
