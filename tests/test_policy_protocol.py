@@ -161,6 +161,7 @@ def test_identity_diff_names_what_differs():
     same = {'commit': '2c12fd7abc', 'diff_files': [], 'settings': {'A': '1', 'B': '2'}, 'scorer_blobs': {'s': 1},
             'recovery_switches': {'T': '1'}}
     assert PT.identity_diff(exp, same) == []
+    assert PT.identity_diff(exp, dict(same, settings={'A': '1', 'B': '2', 'MINOS_ALLOW_RESUBMIT': '1'})) == []
     d = PT.identity_diff(exp, dict(same, commit='e790451', settings={'A': '1', 'B': '3', 'C': '1'}))
     assert d[0].startswith('commit') and 'B=' in d[1] and 'C=' in d[1]
 

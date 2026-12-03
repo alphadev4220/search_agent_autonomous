@@ -150,6 +150,9 @@ def baseline(version, n=BASE_N):
 # ---- the trial's full identity (Boris 2026-12-03 review: "Bind every trial round to the expected full effective policy
 # and relevant versions; otherwise mark it confounded") -----------------------------------------------------------------
 IDENTITY_FIELDS = ('commit', 'diff_files', 'settings', 'scorer_blobs', 'recovery_switches')
+#: operational switches that never change the search: not part of a trial's identity (2026-12-03: the miner restarted
+#: once with MINOS_ALLOW_RESUBMIT=1 to retry a round; its process keeps the value until its next restart)
+OPERATIONAL = ('MINOS_ALLOW_RESUBMIT', 'MINER_PAY_FOR_RESUBMISSIONS')
 
 
 def identity_of(start):
@@ -185,7 +188,7 @@ def identity_diff(expected, got):
         if expected.get(k) != got.get(k):
             out.append(f'{k} differ')
     es, gs = expected.get('settings') or {}, got.get('settings') or {}
-    sd = sorted(k for k in set(es) | set(gs) if str(es.get(k)) != str(gs.get(k)))
+    sd = sorted(k for k in set(es) | set(gs) if k not in OPERATIONAL and str(es.get(k)) != str(gs.get(k)))
     if sd:
         out.append('settings differ: ' + ', '.join(f'{k}={gs.get(k)!r} (expected {es.get(k)!r})' for k in sd[:6])
                    + (f' and {len(sd) - 6} more' if len(sd) > 6 else ''))
