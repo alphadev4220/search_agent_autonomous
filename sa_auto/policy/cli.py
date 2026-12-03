@@ -186,6 +186,10 @@ def main(argv=None):
     au.add_argument('--by')
     au.add_argument('--ref')
     au.add_argument('--acts', help='comma list of approve,arm,undo,build (default: all)')
+    ln = sub.add_parser('load-now')
+    ln.add_argument('cycle')
+    ln.add_argument('--by', required=True)
+    ln.add_argument('--ref', required=True)
     et = sub.add_parser('end-trial')
     et.add_argument('cycle')
     et.add_argument('--by', required=True)
@@ -221,6 +225,30 @@ def main(argv=None):
         print('STOP removed')
         return 0
     loop = real_loop()
+    if args.cmd == 'load-now':
+        # Boris 2026-12-03 "load right now": the approved bundle's loader at once, not after a submission (the round in
+        # progress is cut short); the bundle is rebuilt first when its loader template is older
+        from pathlib import Path as _P
+        from . import promote as PR, livelog as LLG
+        vals, _n, _i = loop.state(args.cycle)
+        pr = vals.get('promotion') or {}
+        if not pr:
+            raise SystemExit(f'{args.cycle}: no promoted bundle')
+        bj = json.loads((_P(pr['dir']) / 'bundle.json').read_text())
+        if bj.get('template') != PR.TEMPLATE:
+            vals, _n, _i = loop.repromote(args.cycle, f'load-now: the loader template v{PR.TEMPLATE}')
+            pr = vals.get('promotion') or {}
+        d = _P(pr['dir'])
+        if (d / 'loaded.json').exists():
+            raise SystemExit('already loaded')
+        if any(AU.alive(a) for a in AU.arms(d)):
+            raise SystemExit('a loader is armed already')
+        rnd = LLG.current_round() or {}
+        rec = AU.spawn(d, 'load', rnd.get('round') or 'now', now_mode=True)
+        AU.journal({'act': 'load-now', 'cycle': args.cycle, 'bundle': pr.get('bundle_id'), 'target': rnd.get('round'),
+                    'by': args.by, 'ref': args.ref, 'pid': rec['pid'], 'log': rec['log']})
+        print(json.dumps({'bundle': pr.get('bundle_id'), 'log': rec['log'], 'pid': rec['pid']}, indent=1))
+        return 0
     if args.cmd == 'end-trial':
         from . import promote as PR
         vals, _n, _i = loop.state(args.cycle)

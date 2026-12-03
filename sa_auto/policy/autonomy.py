@@ -135,7 +135,7 @@ def spawn(d, kind, target, now_mode=False, popen=None):
     env = {'PATH': '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin', 'HOME': '/root', 'LANG': 'C.UTF-8',
            'TARGET_ROUND': target}
     if now_mode:
-        env['UNDO_NOW'] = '1'
+        env['UNDO_NOW' if kind == 'undo' else 'LOAD_NOW'] = '1'
     with open(log, 'a') as f:
         p = popen(['bash', '-c', 'bash "$1"; echo "EXIT rc=$?"', '_', str(script)], env=env, stdout=f,
                   stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, cwd=str(d), start_new_session=True)

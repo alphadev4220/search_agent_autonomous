@@ -51,7 +51,7 @@ def reads_all(commit, env):
 
 
 #: the template generation of load.sh / undo.sh: a bundle written by an older one is re-promoted before it is armed
-TEMPLATE = 3
+TEMPLATE = 4
 
 LOAD_SH = r'''#!/bin/bash
 # load.sh -- policy bundle @BID@ (policy loop cycle @CYCLE@, proposal @PID@), approved by @BY@: "@REF@".
@@ -60,8 +60,10 @@ LOAD_SH = r'''#!/bin/bash
 # TARGET round's submission (and Miracle's post), under the deploy agent's lock. Nothing is touched when a guard fails
 # or @STOP@ exists. THE TRIAL PROTOCOL: it loads only with the frozen record protocol.json (sha256 @PROTO@): @NTRIAL@
 # rounds, the baseline and the rejection conditions the evaluator applies. Writes loaded.json. Undo: undo.sh. Template v@TV@.
+# LOAD_NOW=1 (Boris 2026-12-03 "load right now"): no wait for a submission -- the round in progress is cut short; every
+# guard, the lock, the .env backup and MINOS_ALLOW_RESUBMIT=0 stay.
 set -u
-TARGET=${TARGET_ROUND:?}; R=/mnt/work/minos_subnet; L=/root/.pm2/logs/minos-miner-out.log; ML=/root/.pm2/logs/miner-miracle02-out.log
+TARGET=${TARGET_ROUND:?}; NOW=${LOAD_NOW:-0}; R=/mnt/work/minos_subnet; L=/root/.pm2/logs/minos-miner-out.log; ML=/root/.pm2/logs/miner-miracle02-out.log
 FROM=@FROM@; TO=@TO@; BRANCH=@BRANCH@; B=@DIR@; STOP=@STOP@; LOCK=/mnt/work/deploy_agent/deploy.lock; PROTO=@PROTO@
 PM2=/usr/bin/pm2; PM2DIR=$(dirname "$(readlink -f $PM2)")
 say() { echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) $*"; }
@@ -74,8 +76,9 @@ TGT_T=$(date -u -d "${TARGET/T/ }:00 UTC" +%s); NEXT=$((TGT_T + 72*60))
 read -r OLD_PID OLD_ST OLD_RT < <(pm2s)
 proto_ok() { [ "$(sha256sum "$B/protocol.json" 2>/dev/null | cut -c1-64)" = "$PROTO" ]; }
 proto_ok || { say "ABORT: protocol.json is missing or not the frozen record $PROTO -- nothing changed"; exit 2; }
-say "ARMED for the $TARGET round's submission; ap_thread $OLD_PID $OLD_ST restarts $OLD_RT; next round ~$(date -u -d @$NEXT +%H:%M:%SZ)"
-while :; do
+say "ARMED (now=$NOW) for the $TARGET round's submission; ap_thread $OLD_PID $OLD_ST restarts $OLD_RT; next round ~$(date -u -d @$NEXT +%H:%M:%SZ)"
+if [ "$NOW" = 1 ]; then say "LOAD_NOW: no wait for a submission -- the round in progress is cut short"; fi
+while [ "$NOW" != 1 ]; do
   stopped
   [ "$(date -u +%s)" -gt $((NEXT + 120)) ] && { say "ABORT: no submission of $TARGET in time -- nothing changed"; exit 2; }
   last2=$(ev); prev=$(echo "$last2" | head -1); last=$(echo "$last2" | tail -1)
@@ -83,6 +86,7 @@ while :; do
   if echo "$last" | grep -q 'Round ID:' && ! echo "$last" | grep -q "Round ID: $TARGET"; then say "ABORT: a later round started ($last) -- nothing changed"; exit 2; fi
   sleep 2
 done
+if [ "$NOW" != 1 ]; then
 SUB_T=$(date -u -d "$(echo "$last" | cut -c1-26)" +%s); say "SUBMISSION seen: $(echo "$last" | sed 's/  */ /g')"
 for i in $(seq 1 25); do
   mpost=$(tail -c 2000000 $ML | grep -a -E '^[0-9T:-]+Z (submit OK|mirror: round end)' | tail -1)
@@ -90,6 +94,7 @@ for i in $(seq 1 25); do
   [ "$mt" -ge $((SUB_T - 120)) ] && { say "MIRACLE done: $(echo "$mpost" | cut -c1-80)"; break; }; sleep 2
 done
 lead=$((NEXT - $(date -u +%s))); [ $lead -ge 60 ] || { say "ABORT: only ${lead}s before the next round -- nothing changed"; exit 2; }
+fi
 exec 8>>$LOCK
 flock -n 8 || { say "ABORT: $LOCK is held (a deploy is running) -- nothing changed"; exit 2; }
 stopped
@@ -130,7 +135,7 @@ open(p, 'w').write('\n'.join(lines))
 PYEOF
 say "STEP .env: @ENV_TEXT@"
 lead=$((NEXT - $(date -u +%s))); last=$(ev | tail -1)
-if [ $lead -lt 45 ] || ! echo "$last" | grep -q 'Submission ID:'; then cp -p $BK .env; [ "$TO" != "$FROM" ] && git -c gc.auto=0 reset -q --keep $FROM 8>&-; say "ABORT before restart (lead ${lead}s) -- tree and .env restored"; exit 3; fi
+if [ "$NOW" != 1 ] && { [ $lead -lt 45 ] || ! echo "$last" | grep -q 'Submission ID:'; }; then cp -p $BK .env; [ "$TO" != "$FROM" ] && git -c gc.auto=0 reset -q --keep $FROM 8>&-; say "ABORT before restart (lead ${lead}s) -- tree and .env restored"; exit 3; fi
 T_RS=$(date -u +%H:%M:%SZ); RS_TS=$(date -u +%s)
 (cd / && env -i HOME=/root LANG=C.UTF-8 PATH=$PM2DIR:/usr/local/bin:/usr/bin:/bin MINOS_ALLOW_RESUBMIT=0 timeout 120 $PM2 restart ap_thread 8>&- >/dev/null 2>&1); say "RESTART issued at $T_RS rc=$?"
 for i in $(seq 1 45); do read -r pid st rt < <(pm2s); [ "$pid" != "$OLD_PID" ] && [ "$st" = online ] && break; sleep 2; done
