@@ -319,3 +319,29 @@ def test_a_proposal_without_a_protocol_is_restated_by_its_proposer_before_the_re
     assert vals['trial_protocol']['rounds'] == 6 and vals['wait'] == 'policy_review session pending'
     rp = json.loads((Path(home) / 'handoffs' / cid / 'policy_review_packet.json').read_text())
     assert rp['trial_protocol']['reject_if'][0]['kind'] == 'mean_margin_below_baseline'
+
+
+def test_a_screen_waits_for_its_rounds_published_key_and_a_smoke_run_does_not(home, monkeypatch):
+    from sa_auto.policy import replay as RP
+    CP.write_json_atomic(CP.captures_dir() / 'round_aaaa.json', {'round_id': '2026-12-03T00:18:00+00:00',
+                                                               'round_key': 'round_aaaa'})
+    monkeypatch.setattr(RP, 'status', lambda name: {'state': 'missing'})
+    monkeypatch.setattr(RP, 'c_free', lambda own=None: (True, 'free'))
+    monkeypatch.setattr(RP, 'has_consumer', lambda commit, key: True)
+    launched = []
+    monkeypatch.setattr(RP, 'prepare', lambda rid, log=print: launched.append(rid) or ('/c', {'chrom': 'chr1'}))
+    monkeypatch.setattr(RP, '_ssh_cat', lambda path: '{}')
+    monkeypatch.setattr(RP, 'arm_settings', lambda base, lanes, policy, n_hat=None: ({}, {}))
+    monkeypatch.setattr(RP, 'launch', lambda *a, **k: launched.append('launch'))
+    harvested = {'v': False}
+    monkeypatch.setattr(RP, 'key_harvested', lambda rid: harvested['v'])
+    plan = {'exp_id': 'XPOL_s', 'rounds': ['round_aaaa'], 'kind': 'screen',
+            'candidate': {'env_change': {'MINOS_V2_A': '1'}}}
+    rp = RP.PolicyReplay('/c/trees/abc', lanes=18, wall_min=35)
+    r = rp(plan)
+    assert r['state'] == 'waiting' and 'published key' in r['why'] and not launched
+    harvested['v'] = True
+    assert rp(plan)['state'] == 'running' and 'launch' in launched
+    smoke = dict(plan, exp_id='XPOL_k', kind='smoke', smoke={'wall_min': 15})
+    harvested['v'] = False
+    assert RP.PolicyReplay('/c/trees/abc', lanes=18, wall_min=35)(smoke)['state'] == 'running'

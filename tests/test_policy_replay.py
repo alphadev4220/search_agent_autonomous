@@ -13,6 +13,13 @@ from sa_auto.policy import capture as CP
 from sa_auto.policy import replay as RP
 
 
+@pytest.fixture(autouse=True)
+def _keys_harvested(monkeypatch):
+    """These tests are about launching, reconciling and judging: every round's published key is harvested (the wait
+    for a missing key has its own test in test_policy_protocol.py)."""
+    monkeypatch.setattr(RP, 'key_harvested', lambda round_id: True)
+
+
 def test_budget_counts_scale_with_the_lanes_the_mechanism_is_kept_and_the_live_only_switches_are_off():
     base = {'MINOS_V2_SEEDGEN_N': '10000', 'MINOS_V2_ORIGIN_COUNT': '480', 'MINOS_V2_SEEDGEN_DEV_N': '8',
             'MINOS_V2_EARLY_START': '1', 'MINOS_EARLY_SUBMIT': '1', 'MINOS_V2_REMOTE_LANES': '96', 'OTHER': 'x',

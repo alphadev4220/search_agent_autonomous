@@ -233,6 +233,17 @@ def prepare(round_id, log=print):
     return cdir, prep
 
 
+def key_harvested(round_id):
+    """Is the round's PUBLISHED key harvested (reveals manifest; ~72-84 min after the round ends)? A screen is judged
+    on it, so a screen arm never launches before it (Boris 2026-12-03 "yes, fix it": PC_05be9278's screen ran both
+    arms on the 03:54 round at 05:30Z, its key came at 06:24Z, and neither frozen pick could be judged)."""
+    try:
+        start = json.loads((CP.manifest_dir(round_id) / 'start.json').read_text())
+    except (OSError, ValueError):
+        return False
+    return _harvested(start, round_id)
+
+
 def _harvested(start, round_id):
     try:
         for ln in open(CP.REVEALS):
@@ -408,6 +419,11 @@ class PolicyReplay:
         bad = self.no_consumer((plan.get('candidate') or {}).get('env_change') or {})
         if bad:
             return {'state': 'failed', 'why': f'the replay tree {self.commit} has no consumer of {bad}'}
+        if (st.get('kind') or 'screen') == 'screen':
+            waiting = [a['round_id'] for a in st['arms'] if a['state'] == 'queued' and not key_harvested(a['round_id'])]
+            if waiting:
+                return {'state': 'waiting', 'why': f'the published key of {sorted(set(waiting))[0]} is not harvested yet '
+                                                   '(about 80 min after its round): a screen is judged on it'}
         free, why = c_free()
         if not free:
             return {'state': 'waiting', 'why': why}
