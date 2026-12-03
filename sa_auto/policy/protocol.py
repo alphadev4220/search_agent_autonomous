@@ -50,6 +50,7 @@ KINDS = {
     'rounds_gain_after_minute_below': (('minute', 'value', 'k'), 'count'),
     'carry_no_new_record': (('min_rounds', 'min_gain'), 'end'),
     'restart_minutes_to_record_not_below': (('value_min', 'by_min', 'min_left_min'), 'end'),
+    'peaks_lead_rounds_below': (('k',), 'end'),
 }
 KIND_DOC = {
     'mean_margin_below_baseline': 'mean published margin of the trial rounds < the baseline mean - delta',
@@ -66,6 +67,8 @@ KIND_DOC = {
     'restart_minutes_to_record_not_below': 'over restarts with >= min_left_min left where the carry fired: the median '
                                            'minutes to pass the round best at the restart (never = inf) is not below '
                                            'value_min - by_min',
+    'peaks_lead_rounds_below': 'the peak portfolio took the round\'s lead (a [v2-peaks] ... LEADS line) in fewer than k '
+                               'of the trial rounds',
 }
 
 
@@ -281,6 +284,8 @@ def done_rows(round_key, smac3=None):
 
 
 R_ROUND_END = re.compile(r'Submission ID:|\[early-submit\] round end')
+R_PEAK_LEADS = re.compile(r'\[v2-peaks\] P\d+ LEADS')
+R_PEAKS_ON = re.compile(r'\[v2-peaks\] ON at minute')
 #: the ENGINE's own per-search accounting at the round end (scripts/solver_v2/supply/restart.py:495, on 2c12fd7):
 #: '[v2-restart] round: 4 search(es) -- #0 min 0.0-22.5 best 87.8448, ...; #3 (home) min 58.4-end best 87.9001, ...;
 #: the final config came from search #1' -- each search's own best and the final config's search, exactly
@@ -404,6 +409,8 @@ def mechanics(cap, seg_lines, rows):
     return {'round': cap['round_id'], 'round_key': cap['round_key'], 't0': t0, 'restarts': rs,
             'final_config': fcfg, 'final_local': final.get('local'), 'round_best': run_best[-1] if run_best else None,
             'local_at_minute': {str(k): v for k, v in curve.items()}, 'computed_at': time.time(),
+            'peaks_on': any(R_PEAKS_ON.search(ln) for ln in seg_lines or ()),
+            'peaks_led': sum(1 for ln in seg_lines or () if R_PEAK_LEADS.search(ln)),
             'complete': not missing, 'missing': missing, 'attribution_exact': by_id or bool(engine),
             'engine_searches': engine, 'final_search': final_search,
             'evidence': {'segment_lines': len(seg_lines or []), 'rows': len(rows)}}
@@ -486,6 +493,11 @@ def _cond(c, trial, mech, base, n_total, complete):
             return None, f'carry fired in {len(fired)} round(s), a new round record in {len(rec_)}'
         return (len(fired) >= int(p['min_rounds']) and not rec_), \
             f'carry fired in {len(fired)} round(s); a carried search set a new round record in {len(rec_)}'
+    if k == 'peaks_lead_rounds_below':
+        led = [m['round'] for m in ms if (m.get('peaks_led') or 0) > 0]
+        if not complete:
+            return None, f'the portfolio led in {len(led)} round(s) so far'
+        return len(led) < int(p['k']), f'the portfolio took the round\'s lead in {len(led)} of {len(ms)} round(s)'
     if k == 'restart_minutes_to_record_not_below':
         xs = [r['minutes_to_record'] if r['minutes_to_record'] is not None else math.inf
               for m in ms for r in m['restarts'] if not r['home'] and (r.get('carry') or {}).get('elites', 0) >= 1

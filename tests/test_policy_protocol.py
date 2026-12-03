@@ -380,3 +380,18 @@ def test_peak_mapping_maps_the_newest_completed_round_once_and_records_every_pea
     assert top['peak'] == 2 and top['gains'] == [0.6, 0.9] and top['led'] == 1 and 'cfg' not in top
     m.tick()
     assert calls[-1]['rounds'] == ['round_0000000000000000']                                 # then the next one
+
+
+def test_the_portfolio_must_take_the_round_lead_in_enough_trial_rounds():
+    rec = {'trial': {'rounds': 3}, 'baseline': {'mean_margin': -0.09},
+           'reject_if': [{'id': 'p', 'kind': 'peaks_lead_rounds_below', 'params': {'k': 2}, 'text': 'leads < 2'}]}
+    m = _mech(3)
+    for i, v in enumerate(m.values()):
+        v['peaks_led'] = 1 if i == 0 else 0
+    assert PT.evaluate(rec, _trial(3), m)['verdict'] == 'ROLLBACK'
+    m['k2']['peaks_led'] = 3
+    assert PT.evaluate(rec, _trial(3), m)['verdict'] == 'KEEP'
+    cap, seg, rows = _round()
+    seg.insert(1, _ln(42, '[v2-peaks] P3 LEADS at minute 42.0: 92.5 is the round\'s best'))
+    mm = PT.mechanics(cap, seg, rows)
+    assert mm['peaks_led'] == 1 and not mm['peaks_on']
