@@ -190,6 +190,8 @@ def main(argv=None):
     ln.add_argument('cycle')
     ln.add_argument('--by', required=True)
     ln.add_argument('--ref', required=True)
+    ln.add_argument('--force', action='store_true', help='load even though the round in progress has a submission '
+                                                          '(a restart then forfeits the rest of that round)')
     et = sub.add_parser('end-trial')
     et.add_argument('cycle')
     et.add_argument('--by', required=True)
@@ -244,6 +246,11 @@ def main(argv=None):
         if any(AU.alive(a) for a in AU.arms(d)):
             raise SystemExit('a loader is armed already')
         rnd = LLG.current_round() or {}
+        if (rnd.get('posts') or rnd.get('submitted')) and not args.force:
+            # 2026-12-03 08:48Z: a restart after the round's first early post forfeits the rest of that round -- the
+            # restarted miner skips a round it submitted to, and a resubmission is refused while the platform quotes no fee
+            raise SystemExit(f'the round {rnd.get("round")} already has our submission: a restart now forfeits the rest '
+                             'of it (the restarted miner cannot resubmit). Load after its submission, or pass --force.')
         rec = AU.spawn(d, 'load', rnd.get('round') or 'now', now_mode=True)
         AU.journal({'act': 'load-now', 'cycle': args.cycle, 'bundle': pr.get('bundle_id'), 'target': rnd.get('round'),
                     'by': args.by, 'ref': args.ref, 'pid': rec['pid'], 'log': rec['log']})
