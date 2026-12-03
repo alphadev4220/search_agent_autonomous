@@ -135,7 +135,9 @@ DIAG = {'opportunity': 'a high-core parent entered at minute 14 and got no desce
         'claim': {'text': 'its children would have won', 'status': 'UNTESTED_CLAIM'}}
 PROP = {'policy_change': {'type': 'env', 'env': {'MINOS_V2_SEEDGEN_DEV_GEN2': '1'}}, 'role': 'area_refinement',
         'mechanism': 'grandchildren from the best child', 'compute_budget': {'rounds': ['round_a'], 'workers': 20, 'wall_min': 30},
-        'reject_if': 'the candidate loses on 2 of 3 rounds', 'expected': '+0.01'}
+        'reject_if': 'the candidate loses on 2 of 3 rounds', 'expected': '+0.01',
+        'trial_protocol': {'rounds': 6, 'reject_if': [{'id': 'b', 'kind': 'mean_margin_below_baseline',
+                                                       'params': {'delta': 0.05}, 'text': 'mean 0.05 below'}]}}
 
 
 def test_a_cycle_walks_capture_diagnose_propose_c_review_approval_promote_observe_and_closes(home):

@@ -61,6 +61,24 @@ def rounds(lines=None, path=MINER_LOG):
     return out
 
 
+def segment(round_hm, lines=None, path=MINER_LOG):
+    """The miner-log lines of one round ('2026-12-03T03:54'): from its `Round ID` line to the next one."""
+    if lines is None:
+        lines = tail_lines(path)
+    out, inside = [], False
+    for ln in lines:
+        if 'Round ID:' in ln:
+            m = R_ROUND.search(ln)
+            if m:
+                if inside:
+                    break
+                inside = m.group(2) == round_hm
+                continue
+        if inside:
+            out.append(ln)
+    return out
+
+
 def current_round(rs=None):
     """The round in progress (the last one the miner logged), or None."""
     rs = rounds() if rs is None else rs

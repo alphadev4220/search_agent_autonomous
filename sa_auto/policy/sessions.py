@@ -11,10 +11,11 @@ from .. import config as C
 from .. import review as RV
 
 ANSWER = {'diagnose': 'diagnosis.json', 'propose': 'proposal.json', 'policy_review': 'policy_review.json',
-          'build': 'build.json'}
+          'build': 'build.json', 'protocol': 'trial_protocol.json'}
 AGENTS = {'diagnose': 'policy-diagnoser', 'propose': 'policy-proposer', 'policy_review': 'policy-reviewer',
-          'build': 'policy-builder'}
-ROLE = {'diagnose': 'DIAGNOSER', 'propose': 'PROPOSER', 'policy_review': 'independent REVIEWER', 'build': 'BUILDER'}
+          'build': 'policy-builder', 'protocol': 'policy-proposer'}
+ROLE = {'diagnose': 'DIAGNOSER', 'propose': 'PROPOSER', 'policy_review': 'independent REVIEWER', 'build': 'BUILDER',
+        'protocol': 'PROPOSER (restating your trial protocol; answer what the packet\'s "answer" asks, not a proposal)'}
 #: the builder's session: edit tools in ONE scratch worktree (its working directory; acceptEdits lets it write there and
 #: in its packet folder, nowhere else), no shell, a longer clock
 BUILD_TIMEOUT_S = 3600

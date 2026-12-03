@@ -10,7 +10,8 @@ proposal becomes a commit on a branch of the live repository, tested on C and re
                code; the commit is made by code.
   4. TESTS     the FULL suite on C (c_side/run_suite.sh: the deploy agent's isolation) at the built commit, and once per
                base commit at the live HEAD (its failures cached as the known list): no new failure, the builder's own
-               tests ran and passed.
+               tests ran and passed. The suites start only under a governor reservation (cbudget.py, Boris 2026-12-03).
+  REVISE      a requirement added to a build in progress (cli revise-build): the builder edits on top, tests re-run.
   5. REGISTER  the commit cloned to trees/<commit> on C; loop.built(cycle, commit, tree, switches, marker) -> the C smoke
                run, the review and the approval go on as for any change.
 A failed check or test run gets ONE fix session with the failure; a second failure closes the cycle ('BUILD: ...').
@@ -147,10 +148,18 @@ class CSide:
         self.put(Path(__file__).parent / 'c_side' / 'run_suite.sh', f'{RC}/h/run_suite.sh')
 
     def bundle_to(self, sha, name):
-        """The history up to `sha` as a git bundle in suites/<name>/tree.bundle on C."""
+        """The history up to `sha` as a git bundle in suites/<name>/tree.bundle on C. A bundle carries REFS (a bare
+        sha makes an empty one): a temporary ref names the commit while the bundle is written, then goes."""
         tmp = builds_dir() / f'{name}.bundle'
         tmp.parent.mkdir(parents=True, exist_ok=True)
-        rc, _o, err = _git('bundle', 'create', str(tmp), sha)
+        ref = f'refs/policy-bundle/{name}'
+        rc, _o, err = _git('update-ref', ref, sha)
+        if rc != 0:
+            raise RuntimeError(f'update-ref {ref} {sha}: {err[:200]}')
+        try:
+            rc, _o, err = _git('bundle', 'create', str(tmp), ref)
+        finally:
+            _git('update-ref', '-d', ref)
         if rc != 0:
             raise RuntimeError(f'git bundle {sha}: {err[:200]}')
         try:
@@ -187,8 +196,9 @@ class CSide:
     def make_tree(self, sha, short, suite_name):
         """trees/<short> on C: a clean clone of the built commit (the replay's tree), from the suite's bundle."""
         t = f'{RC}/trees/{short}'
-        rc, out, err = self.ssh(f'[ -d {t}/scripts/solver_v2 ] || (git clone -q --no-checkout {RC}/suites/{suite_name}/'
-                                f'tree.bundle {t} && git -C {t} checkout -q --detach {sha}) && git -C {t} rev-parse HEAD')
+        b = f'{RC}/suites/{suite_name}/tree.bundle'
+        rc, out, err = self.ssh(f'[ -d {t}/scripts/solver_v2 ] || (git init -q {t} && git -C {t} fetch -q {b} '
+                                f'"+refs/*:refs/*" && git -C {t} checkout -q --detach {sha}) && git -C {t} rev-parse HEAD')
         if rc != 0 or not out.strip().startswith(sha[:7]):
             raise RuntimeError(f'tree {t}: {(out + err).strip()[-300:]}')
         return t
@@ -197,10 +207,11 @@ class CSide:
 class Builder:
     """The autonomy's build act: step(loop, cycle, vals) moves one cycle's build one stage per tick."""
 
-    def __init__(self, sessions, cside=None, clock=time.time):
+    def __init__(self, sessions, cside=None, clock=time.time, budget=None):
         self.sessions = sessions
         self.c = cside or CSide()
         self.clock = clock
+        self.budget = budget                          # cbudget.CBudget: the suites hold a governor reservation
 
     def _path(self, cid):
         return builds_dir() / f'{cid}.json'
@@ -225,7 +236,8 @@ class Builder:
                                                 'why': f'{type(e).__name__}: {str(e)[:300]}'})
             self._save(cid, bs)
             if len(bs['errors']) >= 6:
-                return self._fail(loop, cid, bs, f'{bs["stage"]}: {type(e).__name__}: {str(e)[:200]} (6 errors)')
+                return self._fail(loop, cid, bs, f'{bs["stage"]}: {type(e).__name__}: {str(e)[:200]} (6 errors)',
+                                  defect=True)
             return {'act': 'build-error', 'cycle': cid, 'stage': bs['stage'], 'why': f'{type(e).__name__}: {e}'}
 
     # ---- stages --------------------------------------------------------------------------------------------------
@@ -243,11 +255,11 @@ class Builder:
         bs.update(base=base, worktree=str(wt), branch=branch)
         return self._ask(loop, cid, vals, bs, failure=None)
 
-    def _ask(self, loop, cid, vals, bs, failure):
+    def _ask(self, loop, cid, vals, bs, failure, revision=None):
         from .. import review as RV
         d = RV.packet_dir(cid)
-        if failure:                                   # the fix session: the first session's files kept aside
-            arch = d / f'build_try{bs["attempt"] - 1}'
+        if (d / 'build_session.json').exists() or (d / 'build.json').exists():   # an earlier session: kept aside
+            arch = d / f'build_try{1 + sum(1 for x in d.glob("build_try*"))}'
             arch.mkdir(parents=True, exist_ok=True)
             for f in list(d.glob('build_*')):
                 if f.is_file():
@@ -260,7 +272,8 @@ class Builder:
                   'proposal': {k: p.get(k) for k in ('proposal_id', 'role', 'policy_change', 'mechanism', 'expected',
                                                      'reject_if', 'acts_in', 'smoke')},
                   'diagnosis': {k: (vals.get('diagnosis') or {}).get(k) for k in ('opportunity', 'decision', 'role')},
-                  'contract': CONTRACT, 'previous_failure': failure}
+                  'contract': CONTRACT, 'previous_failure': failure,
+                  'revision': revision, 'committed': bs.get('commit')}
         r = self.sessions.request('build', cid, packet, author='policy-autonomy')
         if r.get('state') == 'refused':
             return {'act': 'build-wait', 'cycle': cid, 'why': f'builder session refused: {r.get("why")}'}
@@ -296,18 +309,58 @@ class Builder:
         unread = [k for k in a['switches'] if not has_consumer(sha, k)]
         if unread:
             return self._retry(loop, cid, vals, bs, f'no code reads the switches {unread}')
-        bs.update(stage='testing', commit=sha, answer={k: a.get(k) for k in ('switches', 'marker', 'files', 'tests',
-                                                                             'summary')})
+        bs.update(stage='queued', commit=sha, answer={k: a.get(k) for k in ('switches', 'marker', 'files', 'tests',
+                                                                            'summary')})
         bs['suites'] = {'built': f'XPOLT_{cid}_{sha[:8]}'}
-        known = self.known(bs['base'])
-        if known is None:
+        if self.known(bs['base']) is None:
             bs['suites']['base'] = f'XPOLT_base_{bs["base"][:12]}'
+        bs['history'].append({'at': self.clock(), 'event': f'committed {sha[:10]}'})
+        self._save(cid, bs)
+        return self._queued(loop, cid, vals, bs)
+
+    def _queued(self, loop, cid, vals, bs):
+        """The suites start once the governor grants C (one job on C at a time, the daily and per-job hours)."""
+        exp = bs['suites']['built']
+        if self.budget is not None and not self.budget.holds(exp):
+            hours = SUITE_TIMEOUT_S / 3600.0 + 0.1
+            rid, why = self.budget.reserve(exp, hours, len(bs['suites']), ram_gb=16.0)
+            if rid is None:
+                return {'act': 'build-wait', 'cycle': cid, 'why': f'C budget: {why}'}
+            bs['reservation'] = {'id': rid, 'hours': round(hours, 3), 'at': self.clock()}
         for k, name in bs['suites'].items():
-            self.c.start_suite(name, sha if k == 'built' else bs['base'])
-        bs['history'].append({'at': self.clock(), 'event': f'committed {sha[:10]}; suites {sorted(bs["suites"])}'})
+            if k == 'base':
+                st = self.c.suite_state(name)
+                if st.get('state') == 'running' or (st.get('state') == 'done' and st.get('rc') in (0, 1)):
+                    continue                          # the base's suite is running or done already: reused
+            self.c.start_suite(name, bs['commit'] if k == 'built' else bs['base'])
+        bs['stage'] = 'testing'
+        bs['history'].append({'at': self.clock(), 'event': f'suites {sorted(bs["suites"])} on C'})
         self._save(cid, bs)
         from .autonomy import journal
-        return journal({'act': 'build-test', 'cycle': cid, 'commit': sha, 'suites': bs['suites']})
+        return journal({'act': 'build-test', 'cycle': cid, 'commit': bs['commit'], 'suites': bs['suites']})
+
+    def _release(self, bs, why):
+        if self.budget is not None and bs.get('suites'):
+            try:
+                self.budget.release(bs['suites']['built'], why)
+            except Exception:  # noqa: BLE001
+                pass
+
+    def revise(self, loop, cid, requirement):
+        """A requirement added to a build in progress (not a failure: the attempts are not used up): the builder edits
+        on top of its committed attempt, and the suites run again on the new commit."""
+        vals, _n, _i = loop.state(cid)
+        bs = self._load(cid)
+        if bs and bs.get('stage') == 'failed' and bs.get('defect_resume'):
+            bs.update(attempt=1, errors=[], restarts={})       # the tools failed, not the change: a fresh start
+        elif not bs or bs.get('stage') in ('registered', 'failed', 'new'):
+            raise ValueError(f'{cid}: no build in progress to revise (stage {(bs or {}).get("stage")})')
+        self._release(bs, 'revised')
+        bs.setdefault('revisions', []).append({'at': self.clock(), 'requirement': requirement})
+        bs['history'].append({'at': self.clock(), 'event': f'revision: {requirement[:300]}'})
+        bs['stage'] = 'session'
+        self._save(cid, bs)
+        return self._ask(loop, cid, vals, bs, failure=None, revision=requirement)
 
     def known(self, base):
         """The base commit's known failures: ours, else the deploy agent's list for C (read only), else None."""
@@ -326,16 +379,18 @@ class Builder:
             if s['state'] != 'done' or s['rc'] not in (0, 1):      # C, not the change: once more, then give up
                 n = bs.setdefault('restarts', {}).get('base', 0)
                 if n >= 1:
-                    return self._fail(loop, cid, bs, f'the base suite of {bs["base"][:10]} did not finish on C twice: {s}')
+                    return self._fail(loop, cid, bs, f'the base suite of {bs["base"][:10]} did not finish on C twice: {s}',
+                                      defect=True)
                 bs['restarts']['base'] = n + 1
                 self.c.start_suite(bs['suites']['base'], bs['base'])
-                self._save(cid, bs)
+                self._save(cid, bs)            # the reservation stays held for the re-run
                 return {'act': 'build-suite-restart', 'cycle': cid, 'suite': bs['suites']['base'], 'why': str(s)[:200]}
             total, fails, _m = junit_fails(self.c.junit(bs['suites']['base']))
             known_dir().mkdir(parents=True, exist_ok=True)
             (known_dir() / f'{bs["base"]}.txt').write_text(
                 f'# known failures of {bs["base"]} on C: {len(fails)} of {total} (policy build {cid})\n'
                 + ''.join(k + '\n' for k in sorted(fails)))
+        self._release(bs, 'suites finished')
         s = st['built']
         if s['state'] != 'done' or s['rc'] not in (0, 1):
             return self._retry(loop, cid, vals, bs, f'the suite at the built commit did not finish (a hang or a '
@@ -378,10 +433,17 @@ class Builder:
         self._save(cid, bs)
         return self._ask(loop, cid, vals, bs, failure=why[:4000])
 
-    def _fail(self, loop, cid, bs, why):
+    def _fail(self, loop, cid, bs, why, defect=False):
+        """The build ends. defect: the tools failed (C, git, a step's own error), not the change -- the cycle closes as
+        an instrument DEFECT (no verdict on the idea) and a build revision can resume it."""
+        self._release(bs, 'build failed')
         bs['stage'] = 'failed'
+        bs['defect'] = bool(defect)
         self._save(cid, bs)
-        loop.fail(cid, f'BUILD: the change could not be built in {bs["attempt"]} attempt(s): {why[:400]}')
+        if defect:
+            loop.close_defect(cid, f'the build tools failed, not the change: {why[:400]}')
+        else:
+            loop.fail(cid, f'BUILD: the change could not be built in {bs["attempt"]} attempt(s): {why[:400]}')
         from .autonomy import journal
         return journal({'act': 'build-failed', 'cycle': cid, 'why': why[:500]})
 

@@ -79,6 +79,7 @@ class Cycle(TypedDict, total=False):
     proposal: dict
     c_plan: dict
     c_result: dict
+    trial_protocol: dict         # the trial's machine-readable rounds and rejection conditions (protocol.py)
     review: dict
     approval: dict
     promotion: dict
@@ -141,6 +142,11 @@ def check_proposal(a):
             return f'env change outside MINOS_V2_*: {bad}'
     elif not ch.get('code'):
         return 'a code change with no description'
+    if a.get('trial_protocol') is not None:
+        from . import protocol as PT
+        err = PT.validate(a['trial_protocol'])
+        if err:
+            return f'trial_protocol: {err}'
     b = a['compute_budget']
     if not isinstance(b.get('rounds'), list) or not b['rounds']:
         return 'compute_budget.rounds is empty'
@@ -190,7 +196,7 @@ def route(s):
     return 'close'
 
 
-DONE_STATUS = {'diagnose': 'diagnosed', 'propose': 'proposed', 'policy_review': 'reviewed'}
+DONE_STATUS = {'diagnose': 'diagnosed', 'propose': 'proposed', 'policy_review': 'reviewed', 'protocol': 'protocol'}
 NODES = ('capture', 'diagnose', 'propose', 'run_c', 'review', 'approve', 'promote', 'observe', 'close')
 
 
@@ -282,7 +288,7 @@ def build(deps):
                           'switches': dict(inc.get('switches') or {}, **(ch.get('env') or {})) if ch['type'] == 'env' else None,
                           'env_change': dict(ch.get('env') or {}) if ch['type'] == 'env' else None,
                           'code': ch.get('code') if ch['type'] == 'code' else None},
-            'rounds': (budget_rounds[:SCREEN_MAX_ROUNDS] if kind == 'screen'
+            'rounds': (budget_rounds[:_screen_rounds(deps.limits)] if kind == 'screen'
                        else [focus_rk if focus_rk else (budget_rounds or [None])[0]]),
             'workers': p['compute_budget'].get('workers'), 'wall_min': p['compute_budget'].get('wall_min'),
             'arms': ['incumbent', 'candidate'] if kind == 'screen' else ['candidate'],
@@ -311,11 +317,36 @@ def build(deps):
                 'status': 'run_c'}
 
     def review(s):
+        from . import protocol as PT
+        tp, src = PT.trial_protocol_of(s)
+        if tp is not None and not PT.validate(tp) and not s.get('trial_protocol') \
+                and not (s.get('proposal') or {}).get('trial_protocol'):
+            return {'trial_protocol': {k: v for k, v in tp.items() if not str(k).startswith('_')},
+                    'log': _note(f'trial protocol from {src}', clock)}       # recorded in the cycle's own state
+        if tp is None or PT.validate(tp):
+            # THE TRIAL PROTOCOL first (Boris 2026-12-03): the proposer restates its own trial -- rounds and rejection
+            # conditions -- in the evaluator's vocabulary; the reviewer then checks it against the proposal's words
+            packet = {'task': 'protocol', 'cycle': s['cycle_id'], 'proposal': s['proposal'],
+                      'answer': 'ONLY the trial_protocol object {"rounds": N, "reject_if": [{"id", "kind", "params", '
+                                '"text"}], "note"}: your proposal\'s full-fleet trial -- its round count and EVERY '
+                                'rejection condition of its reject_if, each as one kind of the vocabulary with the '
+                                'numbers of your own words ("text" quotes them). The baseline is never yours to give: '
+                                'code freezes it as the incumbent\'s own rounds. A condition the vocabulary cannot '
+                                'express: say so in "note" and leave it out.',
+                      'kinds': PT.KIND_DOC, 'params': {k: list(v[0]) for k, v in PT.KINDS.items()},
+                      'invalid_before': PT.validate(tp) if tp is not None else None}
+            out = _model('protocol', s, packet, PT.validate, 'trial_protocol')
+            if 'trial_protocol' in out:
+                out['trial_protocol'] = {k: v for k, v in out['trial_protocol'].items() if not k.startswith('_')}
+            return out
         res = s.get('c_result') or {}
         code = code_decision(res)
         packet = {'task': 'policy_review', 'cycle': s['cycle_id'], 'goal': GOAL, 'proposal': s['proposal'],
                   'diagnosis': s['diagnosis'], 'captures': _briefs(s), 'c_plan': s.get('c_plan'), 'c_result': res,
-                  'code_decision': code}
+                  'code_decision': code, 'trial_protocol': tp,
+                  'protocol_check': 'the trial_protocol must state exactly the proposal\'s trial round count and '
+                                    'rejection conditions (kinds and numbers); the baseline is frozen by code as the '
+                                    'incumbent\'s own rounds'}
         out = _model('policy_review', s, packet,
                      lambda a: None if a.get('recommendation') in RECS else 'recommendation not ADVANCE / MORE_EVIDENCE / REJECT',
                      'review')
@@ -394,6 +425,19 @@ def build(deps):
     return g
 
 
+def _screen_rounds(limits):
+    """The screen's rounds that fit ONE experiment's hours on C (the profile's c_max_hours_per_experiment; Boris
+    2026-12-03 "Enforce C's budget at launch"): two arms per round at the replay's wall time."""
+    from .cbudget import screen_rounds_that_fit
+    lim = limits or {}
+    wall = float((lim.get('replay') or {}).get('wall_min_per_arm') or 35.0)
+    try:
+        cap = float(lim.get('c_max_hours_per_experiment') or 0.0)
+    except (TypeError, ValueError):
+        cap = 0.0
+    return screen_rounds_that_fit(cap, wall, arms=2, wanted=SCREEN_MAX_ROUNDS)
+
+
 def code_decision(res):
     """The code's decision from the C evidence. A SMOKE run: ADVANCE when the candidate's arm finished error-free and its
     mechanism fired (or no marker was named: the reviewer judges), else REJECT. A SCREEN: ADVANCE when the candidate's
@@ -462,9 +506,10 @@ class Loop:
             self.app.invoke({'wait': ''}, self.cfg(cid))
         return self.state(cid)
 
-    STEP_FIELDS = {'diagnose': ('diagnosis', 'proposal', 'c_plan', 'c_result', 'review'),
-                   'propose': ('proposal', 'c_plan', 'c_result', 'review'), 'run_c': ('c_plan', 'c_result', 'review'),
-                   'review': ('review',)}
+    STEP_FIELDS = {'diagnose': ('diagnosis', 'proposal', 'c_plan', 'c_result', 'trial_protocol', 'review'),
+                   'propose': ('proposal', 'c_plan', 'c_result', 'trial_protocol', 'review'),
+                   'run_c': ('c_plan', 'c_result', 'review'), 'review': ('review',),
+                   'protocol': ('trial_protocol', 'review', 'approval', 'promotion', 'observation')}
 
     def redo(self, cid, step, why):
         """An operator re-runs one step of an open cycle (and everything after it): its fields cleared, its session's
@@ -474,9 +519,15 @@ class Loop:
             raise ValueError(f'{cid} is closed or waits for an approval')
         if step not in self.STEP_FIELDS:
             raise ValueError(f'step must be one of {sorted(self.STEP_FIELDS)}')
+        pr = vals.get('promotion') or {}
+        if pr.get('dir'):
+            from pathlib import Path as _P
+            if (_P(pr['dir']) / 'loaded.json').exists():
+                raise ValueError(f'{cid}: its bundle {pr.get("bundle_id")} is loaded -- a step before it cannot be redone')
         from .. import review as RV
-        kinds = {'diagnose': ('diagnose', 'propose', 'policy_review'), 'propose': ('propose', 'policy_review'),
-                 'run_c': ('policy_review',), 'review': ('policy_review',)}[step]
+        kinds = {'diagnose': ('diagnose', 'propose', 'protocol', 'policy_review'),
+                 'propose': ('propose', 'protocol', 'policy_review'), 'run_c': ('policy_review',),
+                 'review': ('policy_review',), 'protocol': ('protocol', 'policy_review')}[step]
         d = RV.packet_dir(cid)
         n = 1 + sum(1 for x in d.glob('redo_*'))
         arch = d / f'redo_{n}'
@@ -485,7 +536,7 @@ class Loop:
             for f in d.glob(f'{k}_*'):
                 f.rename(arch / f.name)
             for f in d.glob({'diagnose': 'diagnosis.json', 'propose': 'proposal.json',
-                             'policy_review': 'policy_review.json'}[k]):
+                             'policy_review': 'policy_review.json', 'protocol': 'trial_protocol.json'}[k]):
                 f.rename(arch / f.name)
         upd = {f: None for f in self.STEP_FIELDS[step]}
         upd.update(wait='', log=_note(f'redo {step}: {why}', self.deps.clock))

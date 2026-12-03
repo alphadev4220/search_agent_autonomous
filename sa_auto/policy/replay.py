@@ -342,9 +342,10 @@ class PolicyReplay:
     """The graph's run_c: a plan's arms, one at a time on C, reconciled by their stable names; state in
     policy/replays/<exp_id>.json. -> {'state': 'running'|'waiting'|'done'|'failed', ...}"""
 
-    def __init__(self, tree, lanes=LANES, wall_min=WALL_MIN, seed=1234, log=print):
+    def __init__(self, tree, lanes=LANES, wall_min=WALL_MIN, seed=1234, log=print, budget=None):
         self.tree, self.lanes, self.wall_min, self.seed, self.log = tree, int(lanes), float(wall_min), int(seed), log
         self.commit = Path(tree).name                       # trees/<commit> on C, the same commit in A's repository
+        self.budget = budget                                # cbudget.CBudget: the governor's reservation (None: tests)
 
     def no_consumer(self, env):
         """The candidate's settings that the replay tree's code never reads (a candidate must run the code it names)."""
@@ -355,7 +356,8 @@ class PolicyReplay:
 
     def __call__(self, plan):
         if plan.get('tree') and plan['tree'] != self.tree:    # a built code change: the builder's tree on C
-            return PolicyReplay(plan['tree'], self.lanes, self.wall_min, self.seed, self.log)(dict(plan, tree=None))
+            return PolicyReplay(plan['tree'], self.lanes, self.wall_min, self.seed, self.log,
+                                budget=self.budget)(dict(plan, tree=None))
         p = self._path(plan['exp_id'])
         st = json.loads(p.read_text()) if p.exists() else None
         if st is None:
@@ -392,9 +394,11 @@ class PolicyReplay:
                     return {'state': 'running', 'why': f'{a["name"]} {s.get("state")}'}
         failed = [a for a in st['arms'] if a['state'] == 'failed']
         if failed:
+            self._release(plan['exp_id'], 'failed')
             return {'state': 'failed', 'why': '; '.join(f'{a["name"]}: {a.get("why")}' for a in failed)[:500]}
         nxt = next((a for a in st['arms'] if a['state'] == 'queued'), None)
         if nxt is None:
+            self._release(plan['exp_id'], 'done')
             return {'state': 'done', 'result': self.result(plan, st)}
         known = status(nxt['name'])                 # reconcile: launched before a crash lost the record
         if known.get('state') not in (None, 'missing'):
@@ -407,6 +411,15 @@ class PolicyReplay:
         free, why = c_free()
         if not free:
             return {'state': 'waiting', 'why': why}
+        if self.budget is not None and not self.budget.holds(plan['exp_id']):
+            from .cbudget import replay_hours
+            left = [a for a in st['arms'] if a['state'] == 'queued']
+            hours = replay_hours(len(left), st['wall_min'])
+            rid, rwhy = self.budget.reserve(plan['exp_id'], hours, self.lanes)
+            if rid is None:
+                return {'state': 'waiting', 'why': f'C budget: {rwhy}'}
+            st['reservation'] = {'id': rid, 'hours': round(hours, 3), 'at': time.time()}
+            CP.write_json_atomic(p, st)
         cdir, prep = prepare(nxt['round_id'], log=self.log)
         base = json.loads(_ssh_cat(f'{cdir}/base_settings.json'))
         policy = None if nxt['arm'] == 'incumbent' else dict(plan['candidate'].get('env_change') or {})
@@ -418,6 +431,13 @@ class PolicyReplay:
         nxt['state'], nxt['launched'] = 'running', time.time()
         CP.write_json_atomic(p, st)
         return {'state': 'running', 'why': f'launched {nxt["name"]}'}
+
+    def _release(self, exp_id, why):
+        if self.budget is not None:
+            try:
+                self.budget.release(exp_id, why)
+            except Exception as e:  # noqa: BLE001 -- a release failure never loses the result
+                self.log(f'{exp_id}: release failed: {type(e).__name__}: {e}')
 
     def result(self, plan, st):
         if st.get('kind') == 'smoke':

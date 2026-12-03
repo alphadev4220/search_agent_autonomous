@@ -14,7 +14,7 @@ D=$R/suites/$NAME
 [ -e $D/pid ] && kill -0 "$(cat $D/pid)" 2>/dev/null && { echo "already running: $NAME"; exit 3; }
 cd $D || exit 1
 rm -rf tree iso rc junit.xml pytest.log && mkdir -p iso
-git clone -q --no-checkout tree.bundle tree && git -C tree checkout -q --detach "$SHA" || { echo "clone of $SHA failed"; exit 4; }
+git init -q tree && git -C tree fetch -q ../tree.bundle "+refs/*:refs/*" && git -C tree checkout -q --detach "$SHA" || { echo "fetch of $SHA from the bundle failed"; exit 4; }
 rm -rf tree/datasets tree/.venv && mkdir -p tree/datasets && ln -s /mnt/work/venv tree/.venv
 BIND_SH='set -e; T=$1; O=$2; shift 2; if [ -d "$O/datasets" ]; then mount --bind "$O/datasets" "$T/datasets"; fi; mount --rbind "$T" "$O" || exit 97; cd "$O"; exec "$@"'
 ISO_SH='set -e; U=$1; shift; i=0; while [ "$1" != -- ]; do p=$1; shift; mkdir -p "$U/$i/u" "$U/$i/w"; mount -t overlay overlay -o "lowerdir=$p,upperdir=$U/$i/u,workdir=$U/$i/w" "$p" || exit 97; i=$((i + 1)); done; shift; exec "$@"'

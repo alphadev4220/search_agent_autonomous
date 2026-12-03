@@ -19,6 +19,7 @@ from sa_auto.policy import build as BD
 from sa_auto.policy import capture as CP
 from sa_auto.policy import livelog as LL
 from sa_auto.policy import promote as PR
+from sa_auto.policy import protocol as PT
 
 
 # ---- settings ------------------------------------------------------------------------------------------------------
@@ -54,6 +55,9 @@ class FakeLoop:
     def close_defect(self, cid, why):
         self.calls.append(('close_defect', cid, why))
 
+    def reopen(self, cid, why):
+        self.calls.append(('reopen', cid, why))
+
     def fail(self, cid, why):
         self.calls.append(('fail', cid, why))
 
@@ -77,11 +81,14 @@ class FakePopen:
 
 
 class FakeProbe:
-    def __init__(self, rnd='2026-12-03T03:54', resubmit_off=True):
-        self.rnd, self.off = rnd, resubmit_off
+    def __init__(self, rnd='2026-12-03T03:54', resubmit_off=True, version='P_inc'):
+        self.rnd, self.off, self.version = rnd, resubmit_off, version
 
     def current_round(self):
         return {'round': self.rnd} if self.rnd else None
+
+    def incumbent(self):
+        return {'version': self.version}
 
     def resubmit_off(self):
         return self.off
@@ -96,14 +103,35 @@ def _pending(cid):
             ['approve'], [{'proposal_id': 'PP_' + cid[3:]}])
 
 
-def _bundle_dir(home, bid='PB_1234567890', template=PR.TEMPLATE, env=None):
+def _record(bid, rounds=3, reject_if=None, base=(-0.10, -0.06, -0.04, -0.08), version='P_inc'):
+    rows = [{'round': f'2026-12-02T{10 + i:02d}:18:00+00:00', 'round_key': f'round_b{i}', 'margin': m, 'outcome': 'loss'}
+            for i, m in enumerate(base)]
+    m = [r['margin'] for r in rows]
+    rec = {'protocol_version': 1, 'bundle': bid, 'incumbent': {'version': version},
+           'trial': {'rounds': rounds}, 'keep_if': PT.KEEP_RULE, 'abort_if': PT.ABORTS,
+           'baseline': {'rounds': rows, 'n': len(rows), 'mean_margin': sum(m) / len(m),
+                        'median_margin': sorted(m)[len(m) // 2], 'worst_margin': min(m), 'wins': 0},
+           'reject_if': reject_if or [{'id': 'a', 'kind': 'rounds_margin_not_above_baseline',
+                                       'params': {'ref': 'worst', 'k': 2}, 'text': '2 rounds below the worst'}]}
+    rec['sha256'] = PT.record_sha(rec)
+    return rec
+
+
+def _bundle_dir(home, bid='PB_1234567890', template=PR.TEMPLATE, env=None, record=None):
     d = PR.bundles_dir() / bid
     d.mkdir(parents=True, exist_ok=True)
     CP.write_json_atomic(d / 'bundle.json', {'bundle_id': bid, 'env': env or {'MINOS_V2_X': '1'}, 'template': template,
                                              'cycle': 'PC_x', 'approved_by': 'policy-autonomy'})
+    (d / 'protocol.json').write_text(json.dumps(record or _record(bid), indent=1, sort_keys=True))
     for f in ('load.sh', 'undo.sh'):
         (d / f).write_text('#!/bin/bash\n')
     return d
+
+
+def _loaded(d, **kw):
+    import hashlib
+    kw['protocol_file_sha256'] = hashlib.sha256((d / 'protocol.json').read_bytes()).hexdigest()
+    (d / 'loaded.json').write_text(json.dumps(kw))
 
 
 def _promoted(d, obs=None):
@@ -166,6 +194,18 @@ def test_a_moved_live_tree_or_an_old_template_repromotes_and_too_many_tries_clos
     lp = FakeLoop({'PC_x': _promoted(old)})
     AU.run(lp, {'PC_x': {}}, probe=FakeProbe(), popen=FakePopen())
     assert lp.calls and lp.calls[0][0] == 'repromote' and 'template' in lp.calls[0][2]
+    inc = _bundle_dir(home, 'PB_inc')                                   # the incumbent changed since the freeze
+    lp = FakeLoop({'PC_x': _promoted(inc)})
+    pop0 = FakePopen()
+    AU.run(lp, {'PC_x': {}}, probe=FakeProbe(version='P_new'), popen=pop0)
+    assert lp.calls[0][0] == 'repromote' and 'incumbent changed' in lp.calls[0][2] and not pop0.calls
+    bad = _bundle_dir(home, 'PB_bad')                                   # a record edited after its freeze
+    rec = json.loads((bad / 'protocol.json').read_text())
+    rec['trial']['rounds'] = 9
+    (bad / 'protocol.json').write_text(json.dumps(rec))
+    lp = FakeLoop({'PC_x': _promoted(bad)})
+    AU.run(lp, {'PC_x': {}}, probe=FakeProbe(), popen=pop0)
+    assert lp.calls[0][0] == 'repromote' and 'sha256' in lp.calls[0][2] and not pop0.calls
     d = _bundle_dir(home)
     pop = FakePopen()
     lp = FakeLoop({'PC_x': _promoted(d)})
@@ -188,9 +228,9 @@ def test_a_rollback_arms_the_undo_at_once_for_a_crash_and_after_a_submission_for
     AU.set_enabled(True, 'Boris', 'do everything without me')
     monkeypatch.setattr(AU, 'alive', lambda rec, proc='/proc': False)
     d = _bundle_dir(home)
-    (d / 'loaded.json').write_text(json.dumps({'ts': 1.0}))
+    _loaded(d, ts=1.0)
     pop = FakePopen()
-    obs = {'final': False, 'verdict': 'ROLLBACK', 'need_undo': True, 'undo_now': True, 'why': 'tripwire: crash'}
+    obs = {'final': False, 'verdict': 'ROLLBACK', 'need_undo': True, 'undo_now': True, 'why': 'abort: crash'}
     lp = FakeLoop({'PC_x': _promoted(d, obs)})
     for _ in range(AU.MAX_UNDO_NOW_TRIES + 1):
         AU.run(lp, {'PC_x': {}}, probe=FakeProbe('2026-12-03T03:54'), popen=pop)
@@ -198,7 +238,7 @@ def test_a_rollback_arms_the_undo_at_once_for_a_crash_and_after_a_submission_for
     assert all(c['argv'][-1].endswith('undo.sh') for c in pop.calls)
     assert now_flags[:AU.MAX_UNDO_NOW_TRIES] == ['1'] * AU.MAX_UNDO_NOW_TRIES and now_flags[-1] is None
     d2 = _bundle_dir(home, 'PB_2')
-    (d2 / 'loaded.json').write_text(json.dumps({'ts': 1.0}))
+    _loaded(d2, ts=1.0)
     pop2 = FakePopen()
     lp2 = FakeLoop({'PC_x': _promoted(d2, dict(obs, undo_now=False))})
     AU.run(lp2, {'PC_x': {}}, probe=FakeProbe('2026-12-03T03:54'), popen=pop2)
@@ -209,7 +249,7 @@ def test_a_rollback_arms_the_undo_at_once_for_a_crash_and_after_a_submission_for
     assert len(pop2.calls) == 1
 
 
-# ---- observe: tripwires ----------------------------------------------------------------------------------------------
+# ---- observe: the protocol's operational aborts and its conditions ------------------------------------------------
 class ObsProbe:
     def __init__(self, rounds=None, pm2=None, env=None):
         self.r, self.p, self.e = rounds, pm2 or {'status': 'online', 'restarts': 10}, env
@@ -223,6 +263,12 @@ class ObsProbe:
     def env(self, keys):
         return self.e if self.e is not None else {k: '1' for k in keys}
 
+    def segment(self, round_hm):
+        return None
+
+    def rows(self, round_key):
+        return []
+
 
 def _cap(rid, margin, outcome, switches, ours=True):
     rk = 'round_' + rid.replace(':', '').replace('-', '')[:16]
@@ -234,8 +280,8 @@ def _cap(rid, margin, outcome, switches, ours=True):
                                                             'published': pub})
 
 
-def _obs_state(home):
-    d = _bundle_dir(home)
+def _obs_state(home, bid='PB_1234567890', record=None):
+    d = _bundle_dir(home, bid, record=record)
     return {'promotion': {'bundle_id': d.name, 'dir': str(d), 'loader': str(d / 'load.sh'),
                           'undo': str(d / 'undo.sh'), 'env': {'MINOS_V2_X': '1'}}}, d
 
@@ -243,7 +289,7 @@ def _obs_state(home):
 def test_observe_rolls_back_at_once_on_a_missed_submission_and_the_decision_stands(home):
     s, d = _obs_state(home)
     t0 = CP.t_of('2026-12-03T00:00:00+00:00')
-    (d / 'loaded.json').write_text(json.dumps({'ts': t0 + 60, 'restart_ts': t0, 'pm2_restarts': 10}))
+    _loaded(d, ts=t0 + 60, restart_ts=t0, pm2_restarts=10)
     rs = [{'round': '2026-12-03T00:02', 'seen': t0 + 120, 'submitted': None, 'posts': 0, 'ended': True},
           {'round': '2026-12-03T01:14', 'seen': t0 + 4440, 'submitted': None, 'posts': 2, 'ended': False}]
     o = PR.observe(s, probe=ObsProbe(rounds=rs), now=t0 + 4500)
@@ -256,31 +302,23 @@ def test_observe_rolls_back_at_once_on_a_missed_submission_and_the_decision_stan
     assert o3['final'] and o3['verdict'] == 'ROLLBACK' and 'no submission' in o3['why']
 
 
-def test_observe_tripwires_crash_loop_two_bad_rounds_and_an_outside_change(home):
+def test_observe_aborts_on_a_crash_loop_rolls_back_on_the_records_condition_and_stops_on_an_outside_change(home):
     s, d = _obs_state(home)
     t0 = CP.t_of('2026-12-03T00:00:00+00:00')
-    (d / 'loaded.json').write_text(json.dumps({'ts': t0, 'restart_ts': t0, 'pm2_restarts': 10}))
+    _loaded(d, ts=t0, restart_ts=t0, pm2_restarts=10)
     ok_rounds = [{'round': 'r', 'seen': t0 + 100, 'submitted': t0 + 4000, 'posts': 3, 'ended': False}]
     o = PR.observe(s, probe=ObsProbe(rounds=ok_rounds, pm2={'status': 'online', 'restarts': 13}), now=t0 + 200)
     assert o['need_undo'] and o['undo_now'] and o['trips'][0]['kind'] == 'crash_loop'
-    s2, d2 = _obs_state(home)
-    d2 = d2.parent / 'PB_m'
-    d2.mkdir()
-    s2['promotion'] = dict(s2['promotion'], dir=str(d2), bundle_id='PB_m')
-    (d2 / 'loaded.json').write_text(json.dumps({'ts': t0, 'restart_ts': t0, 'pm2_restarts': 10}))
-    for h in range(6):
-        _cap(f'2026-12-02T{10 + h:02d}:18:00+00:00', -0.05 - h * 0.01, 'loss', {})
+    s2, d2 = _obs_state(home, 'PB_m')                    # the record: roll back on 2 rounds below the baseline worst
+    _loaded(d2, ts=t0, restart_ts=t0, pm2_restarts=10)
     o = PR.observe(s2, probe=ObsProbe(rounds=ok_rounds), now=t0 + 300)
-    assert not o['final'] and not o.get('need_undo') and o['baseline_stats']['n'] == 6
+    assert not o['final'] and not o.get('need_undo') and o['baseline_stats']['n'] == 4
     _cap('2026-12-03T01:18:00+00:00', -0.20, 'loss', {'MINOS_V2_X': '1'})
     _cap('2026-12-03T02:30:00+00:00', -0.30, 'loss', {'MINOS_V2_X': '1'})
     o = PR.observe(s2, probe=ObsProbe(rounds=ok_rounds), now=t0 + 400)
-    assert o['need_undo'] and not o['undo_now'] and o['trips'][0]['kind'] == 'margins'
-    s3, _ = _obs_state(home)
-    d3 = PR.bundles_dir() / 'PB_e'
-    d3.mkdir()
-    s3['promotion'] = dict(s3['promotion'], dir=str(d3), bundle_id='PB_e')
-    (d3 / 'loaded.json').write_text(json.dumps({'ts': t0, 'restart_ts': t0}))
+    assert o['need_undo'] and not o['undo_now'] and o['why'].startswith('ROLLBACK decided (protocol: (a)')
+    s3, d3 = _obs_state(home, 'PB_e')
+    _loaded(d3, ts=t0, restart_ts=t0)
     o = PR.observe(s3, probe=ObsProbe(rounds=ok_rounds, env={'MINOS_V2_X': '0'}), now=t0 + 400)
     assert o['final'] and o['verdict'] == 'INTERRUPTED'
 
@@ -302,8 +340,16 @@ def test_the_v2_scripts_take_the_deploy_lock_honour_stop_and_the_undo_restores_o
         return 0, ''
     monkeypatch.setattr(PR, '_git', git)
     monkeypatch.setattr(PR, 'reads_all', lambda commit, env: True)
+    monkeypatch.setattr(PT, 'incumbent', lambda manifest=None: {'version': 'P_inc'})
+    for h in range(4):
+        CP.write_json_atomic(CP.captures_dir() / f'round_b{h}.json', {
+            'round_id': f'2026-12-02T{10 + h:02d}:18:00+00:00', 'round_key': f'round_b{h}',
+            'live': {'policy': {'version': 'P_inc'}}, 'published': {'state': 'scored', 'margin': -0.05, 'outcome': 'loss'}})
     s = {'cycle_id': 'PC_aaaa', 'proposal': {'proposal_id': 'PP_0123456789', 'role': 'restart_seeding',
-                                             'policy_change': {'type': 'env', 'env': {'MINOS_V2_A': '6', 'MINOS_V2_NEW': '1'}}},
+                                             'policy_change': {'type': 'env', 'env': {'MINOS_V2_A': '6', 'MINOS_V2_NEW': '1'}},
+                                             'trial_protocol': {'rounds': 4, 'reject_if': [
+                                                 {'id': 'b', 'kind': 'mean_margin_below_baseline',
+                                                  'params': {'delta': 0.05}, 'text': 'mean 0.05 below'}]}},
          'approval': {'approved': True, 'by': AU.BY, 'ref': 'r', 'at': 1.0}}
     r = PR.promote(s, 'f548de6')
     d = Path(r['dir'])
@@ -383,7 +429,7 @@ class FakeC:
         self.started.append((name, sha))
 
     def suite_state(self, name):
-        return {'state': 'done', 'rc': 1}
+        return {'state': 'done', 'rc': 1} if any(n == name for n, _ in self.started) else {'state': 'missing'}
 
     def junit(self, name):
         return self.junits[name.split('_')[1]]

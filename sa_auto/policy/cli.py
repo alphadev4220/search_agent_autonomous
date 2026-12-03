@@ -59,14 +59,17 @@ def real_loop():
     from .replay import PolicyReplay, LANES, WALL_MIN
     from . import promote as PR
     from pathlib import Path as _P
+    from .cbudget import CBudget
     deps = G.Deps(PolicySessions(backend='claude', governor=gov),
-                  run_c=PolicyReplay(REPLAY_TREE, lanes=LANES, wall_min=WALL_MIN),
+                  run_c=PolicyReplay(REPLAY_TREE, lanes=LANES, wall_min=WALL_MIN, budget=CBudget(gov)),
                   promote=lambda s: PR.promote(s, _P(REPLAY_TREE).name), observe=PR.observe,
                   limits=dict({k: lim.get(k) for k in ('c_max_cpu_threads', 'c_max_hours_per_experiment',
                                                        'c_max_evals_per_experiment', 'c_max_hours_per_day')},
                               replay={'lanes': LANES, 'wall_min_per_arm': WALL_MIN, 'arms_per_round': 2,
                                       'tree': REPLAY_TREE, 'max_rounds': 3,
-                                      'scaling': 'budget counts x lanes/480; mechanism counts and times kept'}))
+                                      'scaling': 'budget counts x lanes/480; mechanism counts and times kept',
+                                      'budget': 'every C job holds a governor reservation within '
+                                                'c_max_hours_per_experiment; a screen runs the rounds that fit'}))
     return G.Loop(deps)
 
 
@@ -156,7 +159,7 @@ def main(argv=None):
     s.add_argument('cycle')
     r = sub.add_parser('redo')
     r.add_argument('cycle')
-    r.add_argument('--step', required=True, choices=('diagnose', 'propose', 'run_c', 'review'))
+    r.add_argument('--step', required=True, choices=('diagnose', 'propose', 'run_c', 'protocol', 'review'))
     r.add_argument('--why', required=True)
     b = sub.add_parser('built')
     b.add_argument('cycle')
@@ -179,6 +182,9 @@ def main(argv=None):
     au.add_argument('--by')
     au.add_argument('--ref')
     au.add_argument('--acts', help='comma list of approve,arm,undo,build (default: all)')
+    rv = sub.add_parser('revise-build')
+    rv.add_argument('cycle')
+    rv.add_argument('--why', required=True, help='the requirement the builder adds to its build')
     sp = sub.add_parser('stop')
     sp.add_argument('--why', required=True)
     rs = sub.add_parser('resume')
@@ -207,9 +213,17 @@ def main(argv=None):
         print('STOP removed')
         return 0
     loop = real_loop()
+    if args.cmd == 'revise-build':
+        from .build import Builder
+        from .cbudget import CBudget
+        r = Builder(loop.deps.sessions, budget=CBudget(loop.deps.sessions.gov)).revise(loop, args.cycle, args.why)
+        AU.journal({'act': 'build-revise', 'cycle': args.cycle, 'why': args.why})
+        print(json.dumps(r, default=str, indent=1))
+        return 0
     if args.cmd == 'tick':
         from .build import Builder
-        builder = Builder(loop.deps.sessions)
+        from .cbudget import CBudget
+        builder = Builder(loop.deps.sessions, budget=CBudget(loop.deps.sessions.gov))
         tick(loop, since=args.since, max_captures=args.captures,
              autonomy=lambda lp, reg: AU.run(lp, reg, builder=builder))
     elif args.cmd == 'status':

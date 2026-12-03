@@ -175,6 +175,18 @@ R_END_CHAMP = re.compile(r'\[early-submit\] round end: the final config \(champi
 R_END_KEEP = re.compile(r'\[early-submit\] round end: keeping ')
 
 
+def policy_of(start):
+    """The live policy a round manifest's start.json describes; version = the loaded commit + the search switches."""
+    settings = start.get('settings') or {}
+    policy = {'loaded_commit': (start.get('code') or {}).get('loaded_commit'),
+              'process_start': (start.get('code') or {}).get('process_start'),
+              'code_diff_files': (start.get('code') or {}).get('diff_files'),
+              'settings_sha256': start.get('settings_sha256'),
+              'switches': {k: v for k, v in sorted(settings.items()) if k.startswith(POLICY_PREFIXES)}}
+    policy['version'] = 'P_' + sha256_of({'commit': policy['loaded_commit'], 'switches': policy['switches']})[:10]
+    return policy
+
+
 def early_posts(round_id, lines=None):
     """-> {'posts': [{'n', 'kind', 'minute', 'at', 'config', 'local'}], 'round_end': 'kept'|'replaced'|None,
     'final': the last post (the one the platform keeps)} from the miner log's early-submit lines of this round."""
@@ -297,13 +309,7 @@ def capture(round_id, force=False, get=None, story=True):
     subs = results.get('submissions') or {}
     our_subs = {v.get('submission_id'): ('apollo' if k == 'apollo' else 'miracle')
                 for k, v in subs.items() if isinstance(v, dict) and v.get('submission_id')}
-    settings = start.get('settings') or {}
-    policy = {'loaded_commit': (start.get('code') or {}).get('loaded_commit'),
-              'process_start': (start.get('code') or {}).get('process_start'),
-              'code_diff_files': (start.get('code') or {}).get('diff_files'),
-              'settings_sha256': start.get('settings_sha256'),
-              'switches': {k: v for k, v in sorted(settings.items()) if k.startswith(POLICY_PREFIXES)}}
-    policy['version'] = 'P_' + sha256_of({'commit': policy['loaded_commit'], 'switches': policy['switches']})[:10]
+    policy = policy_of(start)
     cap = {
         'round_id': round_id, 'round_key': rk, 'region': start.get('region'), 'donor': start.get('donor'),
         'captured_at': time.time(), 'manifest': str(md),

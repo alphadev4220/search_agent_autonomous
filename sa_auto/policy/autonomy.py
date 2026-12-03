@@ -173,6 +173,13 @@ class Probe:
         except OSError:
             return None
 
+    def incumbent(self):
+        from . import protocol as PT
+        try:
+            return PT.incumbent()
+        except (OSError, ValueError):
+            return None
+
     def resubmit_off(self):
         from . import livelog
         v = livelog.env_values(['MINOS_ALLOW_RESUBMIT'])
@@ -262,6 +269,17 @@ def _arm_load(loop, cid, b, d, rnd, st, probe, popen, now):
         loop.repromote(cid, f'the loader is rebuilt from template v{PR.TEMPLATE}')
         return journal({'act': 'repromote', 'cycle': cid, 'bundle': b.get('bundle_id'),
                         'why': f'template v{bj.get("template")} -> v{PR.TEMPLATE}'})
+    from . import protocol as PT
+    rec, err = PT.load(d / 'protocol.json')
+    if rec is None:
+        loop.repromote(cid, f'the trial protocol: {err}')
+        return journal({'act': 'repromote', 'cycle': cid, 'bundle': b.get('bundle_id'), 'why': f'protocol: {err}'})
+    inc = probe.incumbent()
+    if inc and inc.get('version') and inc['version'] != rec['incumbent']['version']:
+        why = (f'the incumbent changed ({rec["incumbent"]["version"]} -> {inc["version"]}): the baseline is frozen '
+               'again from its own rounds')
+        loop.repromote(cid, why)
+        return journal({'act': 'repromote', 'cycle': cid, 'bundle': b.get('bundle_id'), 'why': why})
     if last:
         oc = outcome(last)
         if oc['done']:

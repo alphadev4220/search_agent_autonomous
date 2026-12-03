@@ -68,6 +68,10 @@ MODEL_POLICY = {
                       'uses': 'policy loop: independent review of a proposal and its C evidence'},
     # THE POLICY LOOP'S BUILDER (Boris 2026-12-03 "I want the langgraph agent do everything without me"): a code proposal
     # implemented in a scratch worktree (edit tools only), tested on C by code before anything runs it
+    # THE TRIAL PROTOCOL (Boris 2026-12-03): the proposer restates its trial's rounds and rejection conditions in the
+    # evaluator's vocabulary before the review
+    'protocol': {'model': 'claude-opus-5-5', 'effort': 'high',
+                 'uses': 'policy loop: the proposer restates its trial protocol in the machine-readable vocabulary'},
     'build': {'model': 'claude-opus-5-5', 'effort': 'high',
               'uses': 'policy loop: implement one code proposal behind default-off switches in a scratch worktree'},
 }
