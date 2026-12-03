@@ -424,6 +424,69 @@ def results(trial_since=None):
     return {'rounds': shown, 'summary': summ}
 
 
+# ---- the peak portfolio on the live round (Boris's design, 2026-12-03) -------------------------------------------------
+R_PK_ON = re.compile(r'\[v2-peaks\] ON at minute ([\d.]+)')
+R_PK_FOUND = re.compile(r'\[v2-peaks\] P(\d+) founded on (\w+) ([\d.]+) at minute ([\d.]+) \(distance ([\d.]+|None)')
+R_PK_GEN = re.compile(r'\[v2-peaks\] P(\d+) generation (\d+): .* best ([\d.]+) \(([+-][\d.]+)\), projected ([\d.]+)')
+R_PK_RET = re.compile(r'\[v2-peaks\] P(\d+) retired after (\d+) generation\(s\): (.*)')
+R_PK_LEAD = re.compile(r'\[v2-peaks\] P(\d+) LEADS at minute ([\d.]+): ([\d.]+)')
+R_RESTART = re.compile(r'\[v2-restart\] search #(\d+) (\(THE WAY HOME\) )?starts at round minute ([\d.]+)')
+
+
+def peaks_live():
+    """The live round's peaks from the miner log: when the portfolio switched on, every peak with its status, its
+    best, its projection, its generations and its leads (cached 20 s; the log's tail only)."""
+    def q():
+        from . import livelog as LLG
+        try:
+            rnd = LLG.current_round()
+            seg = LLG.segment(rnd['round']) if rnd else []
+        except (OSError, TypeError):
+            return {'round': None}
+        out = {'round': rnd.get('round') if rnd else None, 'on': None, 'peaks': {}, 'leads': 0, 'search': 0,
+               'restarts': []}
+        for ln in seg:
+            if '[v2-' not in ln:
+                continue
+            m = R_RESTART.search(ln)
+            if m:
+                out['search'] = int(m.group(1))
+                out['restarts'].append({'n': int(m.group(1)), 'home': bool(m.group(2)), 'minute': float(m.group(3))})
+                out['peaks'] = {}                        # a new search: its own peaks
+                continue
+            m = R_PK_ON.search(ln)
+            if m:
+                out['on'] = float(m.group(1))
+                continue
+            m = R_PK_FOUND.search(ln)
+            if m:
+                out['peaks'][m.group(1)] = {'id': f'P{m.group(1)}', 'status': 'probing', 'found': float(m.group(3)),
+                                            'best': float(m.group(3)), 'proj': float(m.group(3)), 'gens': 0, 'led': 0,
+                                            't_found': float(m.group(4)), 'dist': m.group(5)}
+                continue
+            m = R_PK_GEN.search(ln)
+            if m and m.group(1) in out['peaks']:
+                p = out['peaks'][m.group(1)]
+                p.update(gens=int(m.group(2)), best=float(m.group(3)), proj=float(m.group(5)))
+                if p['status'] == 'probing' and p['gens'] >= 2:
+                    p['status'] = 'ranked'
+                continue
+            m = R_PK_RET.search(ln)
+            if m and m.group(1) in out['peaks']:
+                out['peaks'][m.group(1)].update(status='retired', why=m.group(3)[:120])
+                continue
+            m = R_PK_LEAD.search(ln)
+            if m and m.group(1) in out['peaks']:
+                p = out['peaks'][m.group(1)]
+                p['led'] += 1
+                p['best'] = max(p['best'], float(m.group(3)))
+                p['status'] = 'leads' if p['status'] != 'retired' else p['status']
+                out['leads'] += 1
+        out['peaks'] = sorted(out['peaks'].values(), key=lambda p: -p['best'])
+        return out
+    return CACHE.get('peaks_live', 20, q)
+
+
 def _act_text(e):
     a, cy, b = e.get('act'), e.get('cycle') or '', e.get('bundle') or ''
     if a == 'settings':
@@ -444,6 +507,8 @@ def _act_text(e):
         return f'Build of {cy} committed ({str(e.get("commit"))[:7]}): full suite running on C', 'info'
     if a == 'build-registered':
         return f'Build of {cy} passed {e.get("tests")} tests: C smoke run next', 'good'
+    if a == 'load-now':
+        return f'Loaded {b} at once, mid-round ({e.get("by")}: {_short(e.get("ref"), 80)})', 'good'
     if a == 'end-trial':
         return f'Trial {cy} ended early by {e.get("by")}: {_short(e.get("ref"), 100)}', 'warn'
     if a == 'build-revise':
@@ -562,6 +627,7 @@ def view():
     h = health(now, au)
     res = results(trial and trial.get('live_since'))
     return {'now': now, 'health': h, 'alerts': alerts(h, trial, pipe, acts), 'trial': trial, 'pipeline': pipe,
+            'peaks': peaks_live(),
             'stages': STAGES, 'results': res, 'actions': acts, 'budget': budget(now),
             'closed': closed([c[0] for c in cyc if not c[2].get('closed')]),
             'acts_on': au.get('acts')}
